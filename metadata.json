@@ -1,0 +1,6 @@
+{
+  "name": "KiranaPro",
+  "description": "Offline bilingual General Store & Grocery Management System with POS billing, ML Kit barcode scanner, inventory & expiry alerts, Udhar khata ledger, Excel import/export, and customer storefront with Parchhi upload.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
