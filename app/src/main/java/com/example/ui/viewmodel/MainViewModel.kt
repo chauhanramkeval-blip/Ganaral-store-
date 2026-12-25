@@ -23,6 +23,7 @@ import com.example.data.TopSellingSummary
 import com.example.utils.BackupHelper
 import com.example.utils.ExcelHelper
 import com.example.utils.PdfInvoiceHelper
+import com.example.utils.ProductImageHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -209,6 +210,11 @@ class MainViewModel(
         viewModelScope.launch { preferences.setLanguage(next) }
     }
 
+    fun toggleStockViewMode() {
+        val next = if (settings.value.stockViewMode == "GRID") "LIST" else "GRID"
+        viewModelScope.launch { preferences.setStockViewMode(next) }
+    }
+
     fun verifyAdminPin(entered: String): Boolean =
         preferences.verifyPin(entered, settings.value.adminPinHash)
 
@@ -374,7 +380,15 @@ class MainViewModel(
     // Inventory CRUD
     fun saveProduct(product: ProductEntity) {
         viewModelScope.launch {
-            if (product.id == 0L) repository.saveProduct(product) else repository.updateProduct(product)
+            if (product.id == 0L) {
+                repository.saveProduct(product)
+            } else {
+                val previous = products.value.firstOrNull { it.id == product.id }
+                repository.updateProduct(product)
+                if (previous?.imageUri != null && previous.imageUri != product.imageUri) {
+                    ProductImageHelper.deleteManagedImage(getApplication(), previous.imageUri)
+                }
+            }
             emitMessage(if (isHindi()) "सामान सेव हो गया" else "Product saved")
         }
     }
@@ -382,6 +396,7 @@ class MainViewModel(
     fun deleteProduct(product: ProductEntity) {
         viewModelScope.launch {
             repository.deleteProduct(product)
+            ProductImageHelper.deleteManagedImage(getApplication(), product.imageUri)
             emitMessage(if (isHindi()) "सामान हटा दिया गया" else "Product deleted")
         }
     }

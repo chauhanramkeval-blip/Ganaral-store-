@@ -100,7 +100,7 @@ import com.example.data.ProductEntity
 import com.example.ui.components.BarcodeScannerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LooseWeightDialog
-import com.example.ui.components.ProductCategoryIcon
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.viewmodel.GeneratedBill
 import com.example.utils.EscPosPrinterHelper
@@ -318,7 +318,14 @@ fun PosScreen(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ProductCategoryIcon(product.category)
+                            ProductThumbnail(
+                                imageUri = product.imageUri,
+                                category = product.category,
+                                size = 48.dp,
+                                cornerRadius = 12.dp,
+                                iconSize = 22.dp,
+                                contentDescription = displayName
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

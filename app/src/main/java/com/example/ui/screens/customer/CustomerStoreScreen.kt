@@ -103,7 +103,7 @@ import com.example.core.LocalStrings
 import com.example.core.authStringsFor
 import com.example.data.UserEntity
 import com.example.ui.components.BilingualTogglePill
-import com.example.ui.components.ProductCategoryIcon
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.viewmodel.MainViewModel
 import java.io.File
@@ -377,7 +377,14 @@ fun CustomerStoreScreen(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                ProductCategoryIcon(p.category)
+                                ProductThumbnail(
+                                    imageUri = p.imageUri,
+                                    category = p.category,
+                                    size = 48.dp,
+                                    cornerRadius = 12.dp,
+                                    iconSize = 22.dp,
+                                    contentDescription = name
+                                )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -694,16 +701,28 @@ fun CustomerStoreScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        "${currentUser?.countryCode ?: "+91"} ${currentUser?.mobile.orEmpty()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val contact = currentUser?.email?.takeIf { it.isNotBlank() }
+                        ?: currentUser?.mobile?.takeIf { it.isNotBlank() }?.let { "${currentUser.countryCode} $it" }
+                        .orEmpty()
+                    if (contact.isNotBlank()) {
+                        Text(
+                            contact,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text(
                         if (currentUser?.role == "SHOPKEEPER") authS.roleShopkeeper else authS.roleCustomer,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    if (!currentUser?.email.isNullOrBlank()) {
+                        Text(
+                            if (currentUser.isEmailVerified) authS.emailVerifiedBadge else authS.emailNotVerifiedBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (currentUser.isEmailVerified) semantic.success else semantic.warning
+                        )
+                    }
                 }
             },
             confirmButton = {

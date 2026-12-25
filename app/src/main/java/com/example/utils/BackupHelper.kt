@@ -51,6 +51,7 @@ object BackupHelper {
                                 .put("minStockLevel", p.minStockLevel)
                                 .put("expiryDateMillis", p.expiryDateMillis ?: JSONObject.NULL)
                                 .put("updatedAt", p.updatedAt)
+                                .put("imageUri", p.imageUri ?: JSONObject.NULL)
                         )
                     }
                 })
@@ -177,7 +178,8 @@ object BackupHelper {
                             currentStock = o.optDouble("currentStock"),
                             minStockLevel = o.optDouble("minStockLevel", 5.0),
                             expiryDateMillis = if (o.isNull("expiryDateMillis")) null else o.optLong("expiryDateMillis"),
-                            updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                            imageUri = if (o.isNull("imageUri")) null else o.optString("imageUri").takeIf { it.isNotBlank() }
                         )
                     )
                 }

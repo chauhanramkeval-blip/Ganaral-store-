@@ -2,6 +2,7 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="shared_invoices" path="invoices/" />
     <cache-path name="shared_exports" path="exports/" />
+    <cache-path name="product_captures" path="product_captures/" />
     <files-path name="parchhi_photos" path="parchhi/" />
     <files-path name="backups" path="backups/" />
 </paths>

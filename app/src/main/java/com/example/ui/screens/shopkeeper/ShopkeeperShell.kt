@@ -176,6 +176,8 @@ fun ShopkeeperShell(
                     )
                     ShopkeeperTab.STOCK -> InventoryScreen(
                         products = products,
+                        isGridView = settings.stockViewMode == "GRID",
+                        onToggleViewMode = { viewModel.toggleStockViewMode() },
                         onSaveProduct = { viewModel.saveProduct(it) },
                         onDeleteProduct = { viewModel.deleteProduct(it) },
                         onImportExcel = { viewModel.importExcelOrCsv(it) }

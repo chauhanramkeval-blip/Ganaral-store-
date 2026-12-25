@@ -53,19 +53,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.core.AppLang
 import com.example.core.FormatUtils
 import com.example.core.LocalStrings
 import com.example.data.ProductEntity
 import com.example.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
@@ -129,6 +135,77 @@ fun ProductCategoryIcon(
             tint = tint,
             modifier = Modifier.size(22.dp)
         )
+    }
+}
+
+@Composable
+fun ProductThumbnail(
+    imageUri: String?,
+    category: String,
+    modifier: Modifier = Modifier,
+    size: Dp? = 44.dp,
+    cornerRadius: Dp = 12.dp,
+    iconSize: Dp = 22.dp,
+    contentDescription: String? = null
+) {
+    val context = LocalContext.current
+    val (icon: ImageVector, bg: Color, tint: Color) = when (category) {
+        "Atta/Dal" -> Triple(Icons.Default.Grain, Color(0xFFFEF3C7), Color(0xFFB45309))
+        "Oil/Spices" -> Triple(Icons.Default.LocalFireDepartment, Color(0xFFFFEDD5), Color(0xFFC2410C))
+        "Snacks" -> Triple(Icons.Default.Fastfood, Color(0xFFFEE2E2), Color(0xFFB91C1C))
+        "Personal Care" -> Triple(Icons.Default.Spa, Color(0xFFE0F2FE), Color(0xFF0369A1))
+        "Dairy" -> Triple(Icons.Default.LocalDrink, Color(0xFFD5F2E4), Color(0xFF0E7C52))
+        else -> Triple(
+            Icons.Default.CleaningServices,
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.primary
+        )
+    }
+
+    val model = remember(imageUri) {
+        when {
+            imageUri.isNullOrBlank() -> null
+            imageUri.startsWith("content://") ||
+                imageUri.startsWith("file://") ||
+                imageUri.startsWith("http://") ||
+                imageUri.startsWith("https://") -> imageUri
+            else -> File(imageUri).takeIf { it.exists() }
+        }
+    }
+
+    var loadFailed by remember(imageUri) { mutableStateOf(false) }
+
+    val baseModifier = if (size != null) {
+        modifier.size(size)
+    } else {
+        modifier
+    }
+
+    Box(
+        modifier = baseModifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        if (model != null && !loadFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(model)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = contentDescription ?: category,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription ?: category,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
+            )
+        }
     }
 }
 

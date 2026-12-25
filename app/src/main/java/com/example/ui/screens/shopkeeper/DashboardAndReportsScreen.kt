@@ -667,11 +667,22 @@ fun BackupAndSettingsSubScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(user.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                val contactLine = user.email.ifBlank {
+                                    if (user.mobile.isNotBlank()) "${user.countryCode} ${user.mobile}" else ""
+                                }
+                                val roleLabel = if (user.role == "SHOPKEEPER") authS.roleShopkeeper else authS.roleCustomer
                                 Text(
-                                    "${user.countryCode} ${user.mobile} • ${if (user.role == "SHOPKEEPER") authS.roleShopkeeper else authS.roleCustomer}",
+                                    listOfNotNull(contactLine.takeIf { it.isNotBlank() }, roleLabel).joinToString(" • "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (user.email.isNotBlank()) {
+                                    Text(
+                                        if (user.isEmailVerified) authS.emailVerifiedBadge else authS.emailNotVerifiedBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (user.isEmailVerified) semantic.success else semantic.warning
+                                    )
+                                }
                             }
                         }
                         Button(

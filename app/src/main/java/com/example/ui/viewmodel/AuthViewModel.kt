@@ -1,29 +1,31 @@
 package com.example.ui.viewmodel
 
-import android.app.Activity
 import android.app.Application
 import android.content.Context
-import android.content.ContextWrapper
+import android.util.Patterns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
 import com.example.KiranaApp
 import com.example.core.AppLang
+import com.example.core.AuthStrings
 import com.example.core.PasswordHasher
 import com.example.core.PreferencesManager
 import com.example.core.authStringsFor
 import com.example.data.KiranaRepository
 import com.example.data.UserEntity
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.PhoneAuthCredential
-import com.google.firebase.auth.PhoneAuthOptions
-import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -36,18 +38,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
 
-enum class AuthRoute { LOGIN, SIGN_UP, OTP }
-enum class AuthPurpose { LOGIN, SIGN_UP }
-
-data class PendingSignUpData(
-    val fullName: String,
-    val mobile: String,
-    val role: String, // "SHOPKEEPER" or "CUSTOMER"
-    val shopName: String,
-    val passwordOrPin: String
-)
+enum class AuthRoute { LOGIN, SIGN_UP }
 
 data class AuthUiState(
     val isCheckingSession: Boolean = true,
@@ -57,11 +49,13 @@ data class AuthUiState(
     val errorMessage: String? = null,
     val infoMessage: String? = null,
     val isFirebaseConfigured: Boolean = false,
-    val useDebugTestOtp: Boolean = false,
-    val pendingMobile: String = "",
-    val pendingPurpose: AuthPurpose = AuthPurpose.LOGIN,
-    val pendingSignUpData: PendingSignUpData? = null,
-    val resendSecondsLeft: Int = 0
+    val showVerificationDialog: Boolean = false,
+    val pendingVerificationEmail: String = "",
+    val resendSecondsLeft: Int = 0,
+    val isResetSending: Boolean = false,
+    val resetMessage: String? = null,
+    val resetError: String? = null,
+    val showResetSuccess: Boolean = false
 )
 
 class AuthViewModel(
@@ -70,38 +64,44 @@ class AuthViewModel(
     private val preferences: PreferencesManager
 ) : AndroidViewModel(application) {
 
-    companion object {
-        const val DEFAULT_COUNTRY_CODE = "+91"
-        const val DEBUG_TEST_OTP = "123456"
-    }
-
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    private var verificationId: String? = null
-    private var resendingToken: PhoneAuthProvider.ForceResendingToken? = null
-    private var countdownJob: Job? = null
+    private var resendJob: Job? = null
+    private var pendingVerifiedUser: UserEntity? = null
 
     init {
         val firebaseReady = checkFirebaseConfigured(application)
-        _uiState.update {
-            it.copy(
-                isFirebaseConfigured = firebaseReady,
-                useDebugTestOtp = !firebaseReady && BuildConfig.DEBUG
-            )
-        }
+        _uiState.update { it.copy(isFirebaseConfigured = firebaseReady) }
         checkExistingSession(firebaseReady)
     }
 
     private fun checkFirebaseConfigured(context: Context): Boolean {
         return try {
-            val apps = FirebaseApp.getApps(context)
-            apps.isNotEmpty() && FirebaseAuth.getInstance() != null
+            FirebaseApp.getApps(context).isNotEmpty()
         } catch (_: Throwable) {
             false
         }
     }
 
+    private fun safeAuth(): FirebaseAuth? = try {
+        if (_uiState.value.isFirebaseConfigured) FirebaseAuth.getInstance() else null
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun safeFirestore(): FirebaseFirestore? = try {
+        if (_uiState.value.isFirebaseConfigured) FirebaseFirestore.getInstance() else null
+    } catch (_: Throwable) {
+        null
+    }
+
+    /**
+     * Startup check:
+     * 1. If Firebase Auth has a currentUser, fetch their profile (`name`, `email`, `role`, `shopName`)
+     *    from Cloud Firestore (`users/{uid}`) and fall back to Room/DataStore cache if offline.
+     * 2. Otherwise (offline/no google-services.json), restore cached local session from DataStore + Room.
+     */
     private fun checkExistingSession(firebaseReady: Boolean) {
         viewModelScope.launch {
             try {
@@ -115,22 +115,22 @@ class AuthViewModel(
                         null
                     }
                     if (fbUser != null) {
-                        restoredUser = repository.getUserByUid(fbUser.uid)
-                            ?: fbUser.phoneNumber?.removePrefix(DEFAULT_COUNTRY_CODE)?.let {
-                                repository.getUserByMobile(it)
-                            }
-                            ?: UserEntity(
-                                uid = fbUser.uid,
-                                fullName = fbUser.displayName?.ifBlank { "Store User" } ?: "Store User",
-                                mobile = fbUser.phoneNumber?.removePrefix(DEFAULT_COUNTRY_CODE).orEmpty(),
-                                role = settings.loggedInRole.ifBlank { "CUSTOMER" },
-                                shopName = settings.shopName
-                            )
+                        restoredUser = resolveProfileForFirebaseUser(fbUser, settings.loggedInRole, settings.shopName)
+                        preferences.saveSession(
+                            uid = restoredUser.uid,
+                            mobile = restoredUser.mobile,
+                            role = restoredUser.role,
+                            email = restoredUser.email
+                        )
                     }
-                }
-
-                if (restoredUser == null && settings.loggedInMobile.isNotBlank()) {
-                    restoredUser = repository.getUserByMobile(settings.loggedInMobile)
+                } else {
+                    if (settings.loggedInEmail.isNotBlank()) {
+                        restoredUser = repository.getUserByEmail(settings.loggedInEmail)
+                    } else if (settings.loggedInUid.isNotBlank()) {
+                        restoredUser = repository.getUserByUid(settings.loggedInUid)
+                    } else if (settings.loggedInMobile.isNotBlank()) {
+                        restoredUser = repository.getUserByMobile(settings.loggedInMobile)
+                    }
                 }
 
                 _uiState.update {
@@ -147,6 +147,95 @@ class AuthViewModel(
         }
     }
 
+    private suspend fun resolveProfileForFirebaseUser(
+        fbUser: FirebaseUser,
+        fallbackRole: String,
+        fallbackShopName: String
+    ): UserEntity {
+        val cached = repository.getUserByUid(fbUser.uid)
+            ?: fbUser.email?.let { repository.getUserByEmail(it) }
+
+        val fsProfile = fetchFirestoreUser(fbUser.uid)
+        val role = fsProfile?.role?.takeIf { it == "SHOPKEEPER" || it == "CUSTOMER" }
+            ?: cached?.role?.takeIf { it == "SHOPKEEPER" || it == "CUSTOMER" }
+            ?: fallbackRole.takeIf { it == "SHOPKEEPER" || it == "CUSTOMER" }
+            ?: "CUSTOMER"
+
+        val name = fsProfile?.name?.takeIf { it.isNotBlank() }
+            ?: cached?.fullName?.takeIf { it.isNotBlank() }
+            ?: fbUser.displayName?.takeIf { it.isNotBlank() }
+            ?: fbUser.email?.substringBefore("@").orEmpty().ifBlank { "Store User" }
+
+        val shopName = fsProfile?.shopName?.takeIf { it.isNotBlank() }
+            ?: cached?.shopName?.takeIf { it.isNotBlank() }
+            ?: if (role == "SHOPKEEPER") fallbackShopName else ""
+
+        val email = (fbUser.email ?: fsProfile?.email ?: cached?.email.orEmpty()).trim().lowercase()
+
+        val merged = (cached ?: UserEntity(uid = fbUser.uid, fullName = name, role = role)).copy(
+            uid = fbUser.uid,
+            fullName = name,
+            email = email,
+            role = role,
+            shopName = shopName,
+            isEmailVerified = fbUser.isEmailVerified,
+            lastLoginAt = System.currentTimeMillis()
+        )
+        val id = repository.saveUser(merged)
+        return merged.copy(id = if (merged.id == 0L) id else merged.id)
+    }
+
+    private data class RemoteProfile(
+        val name: String,
+        val email: String,
+        val role: String,
+        val shopName: String
+    )
+
+    private suspend fun fetchFirestoreUser(uid: String): RemoteProfile? {
+        val db = safeFirestore() ?: return null
+        return try {
+            val snap = db.collection("users").document(uid).get().await()
+            if (!snap.exists()) return null
+            RemoteProfile(
+                name = snap.getString("name").orEmpty(),
+                email = snap.getString("email").orEmpty(),
+                role = snap.getString("role").orEmpty(),
+                shopName = snap.getString("shopName").orEmpty()
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun saveFirestoreUser(
+        uid: String,
+        name: String,
+        email: String,
+        role: String,
+        shopName: String
+    ) {
+        val db = safeFirestore() ?: return
+        try {
+            val now = System.currentTimeMillis()
+            val payload = hashMapOf(
+                "name" to name,
+                "email" to email,
+                "role" to role,
+                "shopName" to shopName,
+                "createdAt" to now,
+                "updatedAt" to now
+            )
+            db.collection("users").document(uid).set(payload, SetOptions.merge()).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Firestore may not be enabled or rules may block offline — local Room/DataStore cache remains intact
+        }
+    }
+
     fun navigateTo(route: AuthRoute) {
         _uiState.update {
             it.copy(
@@ -157,324 +246,367 @@ class AuthViewModel(
         }
     }
 
-    fun toggleDebugTestOtp(enabled: Boolean) {
-        _uiState.update {
-            it.copy(
-                useDebugTestOtp = enabled,
-                errorMessage = null
-            )
-        }
-    }
-
     fun clearMessages() {
         _uiState.update { it.copy(errorMessage = null, infoMessage = null) }
     }
 
-    /**
-     * Login flow: Sends OTP to 10-digit Indian mobile number (+91).
-     */
-    fun requestLoginOtp(mobileRaw: String, activity: Activity?, lang: AppLang) {
-        val strings = authStringsFor(lang)
-        val mobile = mobileRaw.filter { it.isDigit() }.take(10)
-        if (!isValidIndianMobile(mobile)) {
-            _uiState.update { it.copy(errorMessage = strings.errInvalidMobile) }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isLoading = true,
-                    errorMessage = null,
-                    infoMessage = null,
-                    pendingMobile = mobile,
-                    pendingPurpose = AuthPurpose.LOGIN,
-                    pendingSignUpData = null
-                )
-            }
-            val existing = repository.getUserByMobile(mobile)
-            // In offline/password-less flow allow OTP for returning users or auto-register if Firebase is live
-            if (existing == null && !_uiState.value.isFirebaseConfigured) {
-                _uiState.update {
-                    it.copy(isLoading = false, errorMessage = strings.errAccountNotFound)
-                }
-                return@launch
-            }
-            dispatchOtp(mobile = mobile, activity = activity, lang = lang, forceResend = false)
+    fun clearResetDialogState() {
+        _uiState.update {
+            it.copy(
+                isResetSending = false,
+                resetMessage = null,
+                resetError = null,
+                showResetSuccess = false
+            )
         }
     }
 
     /**
-     * Sign-up flow: Validates fields and sends real-time OTP before creating account.
+     * Sign in with Firebase Email & Password (with safe offline Room fallback when google-services.json isn't present).
      */
-    fun requestSignUpOtp(
-        fullName: String,
-        mobileRaw: String,
-        role: String,
-        shopName: String,
-        passwordOrPin: String,
-        activity: Activity?,
-        lang: AppLang
-    ) {
-        val strings = authStringsFor(lang)
-        val mobile = mobileRaw.filter { it.isDigit() }.take(10)
+    fun loginWithEmail(emailRaw: String, password: String, lang: AppLang) {
+        val s = authStringsFor(lang)
+        val email = emailRaw.trim().lowercase()
         when {
-            fullName.trim().length < 2 -> {
-                _uiState.update { it.copy(errorMessage = strings.errInvalidName) }
+            !isValidEmail(email) -> {
+                _uiState.update { it.copy(errorMessage = s.errInvalidEmail, infoMessage = null) }
                 return
             }
-            !isValidIndianMobile(mobile) -> {
-                _uiState.update { it.copy(errorMessage = strings.errInvalidMobile) }
-                return
-            }
-            role == "SHOPKEEPER" && shopName.trim().length < 2 -> {
-                _uiState.update { it.copy(errorMessage = strings.errShopNameRequired) }
-                return
-            }
-            passwordOrPin.trim().length < 4 -> {
-                _uiState.update { it.copy(errorMessage = strings.errInvalidPassword) }
+            password.isEmpty() -> {
+                _uiState.update { it.copy(errorMessage = s.errEmptyPassword, infoMessage = null) }
                 return
             }
         }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
-            val existing = repository.getUserByMobile(mobile)
-            if (existing != null) {
-                _uiState.update {
-                    it.copy(isLoading = false, errorMessage = strings.errAccountExists)
+            val auth = safeAuth()
+            if (auth == null) {
+                // Offline / Local mode fallback so GitHub Actions & local previews work seamlessly
+                val existing = repository.getUserByEmail(email)
+                if (existing == null) {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = s.errUserNotFound) }
+                    return@launch
                 }
-                return@launch
-            }
-            val pending = PendingSignUpData(
-                fullName = fullName.trim(),
-                mobile = mobile,
-                role = role,
-                shopName = if (role == "SHOPKEEPER") shopName.trim() else "",
-                passwordOrPin = passwordOrPin.trim()
-            )
-            _uiState.update {
-                it.copy(
-                    pendingMobile = mobile,
-                    pendingPurpose = AuthPurpose.SIGN_UP,
-                    pendingSignUpData = pending
-                )
-            }
-            dispatchOtp(mobile = mobile, activity = activity, lang = lang, forceResend = false)
-        }
-    }
-
-    fun resendOtp(activity: Activity?, lang: AppLang) {
-        val state = _uiState.value
-        if (state.resendSecondsLeft > 0 || state.pendingMobile.isBlank()) return
-        _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
-        dispatchOtp(mobile = state.pendingMobile, activity = activity, lang = lang, forceResend = true)
-    }
-
-    private fun dispatchOtp(
-        mobile: String,
-        activity: Activity?,
-        lang: AppLang,
-        forceResend: Boolean
-    ) {
-        val strings = authStringsFor(lang)
-        val fullPhone = "$DEFAULT_COUNTRY_CODE$mobile"
-        val state = _uiState.value
-
-        // Offline / Debug fallback when google-services.json isn't uploaded yet
-        if (!state.isFirebaseConfigured || (BuildConfig.DEBUG && state.useDebugTestOtp)) {
-            verificationId = "DEBUG_TEST_VERIFICATION"
-            startResendCountdown()
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    route = AuthRoute.OTP,
-                    infoMessage = "${strings.infoOtpSent(fullPhone)} (${strings.testOtpHint})"
-                )
-            }
-            return
-        }
-
-        if (activity == null) {
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    errorMessage = "Unable to start OTP verification from this context."
-                )
-            }
-            return
-        }
-
-        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
-            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-                viewModelScope.launch {
-                    _uiState.update {
-                        it.copy(isLoading = true, infoMessage = strings.errOtpAutoRetrieved)
-                    }
-                    signInWithFirebaseCredential(credential, lang)
+                val valid = PasswordHasher.verify(password, existing.passwordSalt, existing.passwordHash)
+                if (!valid) {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = s.errWrongPassword) }
+                    return@launch
                 }
-            }
-
-            override fun onVerificationFailed(e: FirebaseException) {
-                val friendly = when (e) {
-                    is FirebaseAuthInvalidCredentialsException -> strings.errInvalidMobile
-                    is FirebaseTooManyRequestsException ->
-                        if (lang == AppLang.HI) "बहुत अधिक प्रयास किए गए। थोड़ी देर बाद प्रयास करें।"
-                        else "Too many OTP requests. Please try again later."
-                    else -> e.localizedMessage ?: "OTP verification failed."
-                }
-                _uiState.update { it.copy(isLoading = false, errorMessage = friendly) }
-            }
-
-            override fun onCodeSent(
-                verId: String,
-                token: PhoneAuthProvider.ForceResendingToken
-            ) {
-                verificationId = verId
-                resendingToken = token
-                startResendCountdown()
+                repository.updateUserEmailSession(email, existing.uid, existing.isEmailVerified)
+                preferences.saveSession(existing.uid, existing.mobile, existing.role, email)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        route = AuthRoute.OTP,
-                        infoMessage = strings.infoOtpSent(fullPhone)
+                        currentUser = existing.copy(lastLoginAt = System.currentTimeMillis()),
+                        errorMessage = null
                     )
-                }
-            }
-        }
-
-        try {
-            val builder = PhoneAuthOptions.newBuilder(FirebaseAuth.getInstance())
-                .setPhoneNumber(fullPhone)
-                .setTimeout(60L, TimeUnit.SECONDS)
-                .setActivity(activity)
-                .setCallbacks(callbacks)
-            if (forceResend && resendingToken != null) {
-                builder.setForceResendingToken(resendingToken!!)
-            }
-            PhoneAuthProvider.verifyPhoneNumber(builder.build())
-        } catch (e: Exception) {
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    errorMessage = e.localizedMessage ?: "Unable to trigger Firebase Phone Auth."
-                )
-            }
-        }
-    }
-
-    /**
-     * Verifies the 6-digit OTP entered by the user.
-     */
-    fun verifyOtpCode(codeRaw: String, lang: AppLang) {
-        val strings = authStringsFor(lang)
-        val code = codeRaw.filter { it.isDigit() }
-        if (code.length != 6) {
-            _uiState.update { it.copy(errorMessage = strings.errInvalidOtp) }
-            return
-        }
-
-        val verId = verificationId
-        val state = _uiState.value
-        if (verId.isNullOrBlank()) {
-            _uiState.update { it.copy(errorMessage = strings.errWrongOtp) }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-
-            if (verId == "DEBUG_TEST_VERIFICATION") {
-                delay(450)
-                if (code == DEBUG_TEST_OTP) {
-                    completeVerifiedUser(uid = "local_${state.pendingMobile}")
-                } else {
-                    _uiState.update { it.copy(isLoading = false, errorMessage = strings.errWrongOtp) }
                 }
                 return@launch
             }
 
             try {
-                val credential = PhoneAuthProvider.getCredential(verId, code)
-                signInWithFirebaseCredential(credential, lang)
+                val result = auth.signInWithEmailAndPassword(email, password).await()
+                val fbUser = result.user ?: error("Missing Firebase user")
+                val settings = preferences.settingsFlow.first()
+                val user = resolveProfileForFirebaseUser(fbUser, settings.loggedInRole, settings.shopName)
+
+                preferences.saveSession(
+                    uid = user.uid,
+                    mobile = user.mobile,
+                    role = user.role,
+                    email = user.email
+                )
+
+                if (user.role == "SHOPKEEPER" && user.shopName.isNotBlank()) {
+                    syncShopNameToSettings(user.shopName)
+                }
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        currentUser = user,
+                        errorMessage = null,
+                        infoMessage = if (!fbUser.isEmailVerified) s.emailNotVerifiedBadge else null
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = strings.errWrongOtp) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = mapFirebaseAuthError(e, s)
+                    )
+                }
             }
         }
     }
 
-    private suspend fun signInWithFirebaseCredential(credential: PhoneAuthCredential, lang: AppLang) {
-        val strings = authStringsFor(lang)
-        try {
-            val result = FirebaseAuth.getInstance().signInWithCredential(credential).await()
-            val uid = result.user?.uid ?: "fb_${_uiState.value.pendingMobile}"
-            completeVerifiedUser(uid = uid)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            _uiState.update { it.copy(isLoading = false, errorMessage = strings.errWrongOtp) }
+    /**
+     * Sign up with Firebase Email & Password:
+     * 1. Creates account with `createUserWithEmailAndPassword`
+     * 2. Saves profile (`name`, `email`, `role`, `shopName`) in Cloud Firestore under `users/{uid}`
+     * 3. Sends verification email via `user.sendEmailVerification()`
+     * 4. Shows the Email Verification prompt dialog with Resend button.
+     */
+    fun signUpWithEmail(
+        fullNameRaw: String,
+        emailRaw: String,
+        password: String,
+        confirmPassword: String,
+        role: String,
+        shopNameRaw: String,
+        lang: AppLang
+    ) {
+        val s = authStringsFor(lang)
+        val fullName = fullNameRaw.trim()
+        val email = emailRaw.trim().lowercase()
+        val shopName = if (role == "SHOPKEEPER") shopNameRaw.trim() else ""
+
+        when {
+            fullName.length < 2 -> {
+                _uiState.update { it.copy(errorMessage = s.errInvalidName) }
+                return
+            }
+            !isValidEmail(email) -> {
+                _uiState.update { it.copy(errorMessage = s.errInvalidEmail) }
+                return
+            }
+            password.length < 6 -> {
+                _uiState.update { it.copy(errorMessage = s.errPasswordTooShort) }
+                return
+            }
+            password != confirmPassword -> {
+                _uiState.update { it.copy(errorMessage = s.errPasswordsMismatch) }
+                return
+            }
+            role == "SHOPKEEPER" && shopName.length < 2 -> {
+                _uiState.update { it.copy(errorMessage = s.errShopNameRequired) }
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            val auth = safeAuth()
+            if (auth == null) {
+                // Safe offline/local mode when google-services.json isn't added yet
+                val existing = repository.getUserByEmail(email)
+                if (existing != null) {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = s.errEmailAlreadyInUse) }
+                    return@launch
+                }
+                val salt = PasswordHasher.generateSalt()
+                val hash = PasswordHasher.hash(password, salt)
+                val localUid = "local_${System.currentTimeMillis()}"
+                val entity = UserEntity(
+                    uid = localUid,
+                    fullName = fullName,
+                    email = email,
+                    mobile = "",
+                    role = role,
+                    shopName = shopName,
+                    isEmailVerified = false,
+                    passwordHash = hash,
+                    passwordSalt = salt,
+                    createdAt = System.currentTimeMillis(),
+                    lastLoginAt = System.currentTimeMillis()
+                )
+                val rowId = repository.saveUser(entity)
+                val saved = entity.copy(id = rowId)
+                if (role == "SHOPKEEPER" && shopName.isNotBlank()) {
+                    syncShopNameToSettings(shopName)
+                }
+                preferences.saveSession(saved.uid, saved.mobile, saved.role, saved.email)
+                pendingVerifiedUser = saved
+                startResendCooldown()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        showVerificationDialog = true,
+                        pendingVerificationEmail = email,
+                        infoMessage = s.verificationEmailSent(email)
+                    )
+                }
+                return@launch
+            }
+
+            try {
+                val result = auth.createUserWithEmailAndPassword(email, password).await()
+                val fbUser = result.user ?: error("Account created but user is unavailable.")
+
+                // Save profile to Cloud Firestore under users/{uid}
+                saveFirestoreUser(
+                    uid = fbUser.uid,
+                    name = fullName,
+                    email = email,
+                    role = role,
+                    shopName = shopName
+                )
+
+                // Send verification email automatically
+                try {
+                    fbUser.sendEmailVerification().await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // User can still resend from the verification dialog
+                }
+
+                // Cache locally in Room + DataStore (no plaintext password stored!)
+                val entity = UserEntity(
+                    uid = fbUser.uid,
+                    fullName = fullName,
+                    email = email,
+                    mobile = "",
+                    role = role,
+                    shopName = shopName,
+                    isEmailVerified = fbUser.isEmailVerified,
+                    createdAt = System.currentTimeMillis(),
+                    lastLoginAt = System.currentTimeMillis()
+                )
+                val rowId = repository.saveUser(entity)
+                val saved = entity.copy(id = rowId)
+                if (role == "SHOPKEEPER" && shopName.isNotBlank()) {
+                    syncShopNameToSettings(shopName)
+                }
+                preferences.saveSession(saved.uid, saved.mobile, saved.role, saved.email)
+
+                pendingVerifiedUser = saved
+                startResendCooldown()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        showVerificationDialog = true,
+                        pendingVerificationEmail = email,
+                        infoMessage = s.verificationEmailSent(email)
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = mapFirebaseAuthError(e, s)
+                    )
+                }
+            }
         }
     }
 
-    private suspend fun completeVerifiedUser(uid: String) {
+    /**
+     * Resends the Firebase email verification link to the current signed-in user.
+     */
+    fun resendVerificationEmail(lang: AppLang) {
+        val s = authStringsFor(lang)
         val state = _uiState.value
-        val signUp = state.pendingSignUpData
-        val user: UserEntity = if (state.pendingPurpose == AuthPurpose.SIGN_UP && signUp != null) {
-            val salt = PasswordHasher.generateSalt()
-            val hash = PasswordHasher.hash(signUp.passwordOrPin, salt)
-            val entity = UserEntity(
-                uid = uid,
-                fullName = signUp.fullName,
-                mobile = signUp.mobile,
-                countryCode = DEFAULT_COUNTRY_CODE,
-                role = signUp.role,
-                shopName = signUp.shopName,
-                passwordHash = hash,
-                passwordSalt = salt,
-                createdAt = System.currentTimeMillis(),
-                lastLoginAt = System.currentTimeMillis()
-            )
-            val id = repository.saveUser(entity)
-            if (signUp.role == "SHOPKEEPER" && signUp.shopName.isNotBlank()) {
-                val cur = preferences.settingsFlow.first()
-                preferences.updateShopInfo(
-                    name = signUp.shopName,
-                    nameHi = cur.shopNameHi,
-                    phone = signUp.mobile,
-                    address = cur.shopAddress,
-                    gstin = cur.gstin,
-                    defaultGst = cur.defaultGstEnabled
-                )
+        if (state.resendSecondsLeft > 0) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            val auth = safeAuth()
+            val targetEmail = state.pendingVerificationEmail.ifBlank { state.currentUser?.email.orEmpty() }
+            if (auth == null) {
+                delay(300)
+                startResendCooldown()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        infoMessage = "${s.verificationEmailSent(targetEmail)} (${s.offlineModeBadge})"
+                    )
+                }
+                return@launch
             }
-            entity.copy(id = id)
-        } else {
-            val existing = repository.getUserByMobile(state.pendingMobile)
-            if (existing != null) {
-                repository.updateUserLoginSession(existing.mobile, uid)
-                existing.copy(uid = uid, lastLoginAt = System.currentTimeMillis())
-            } else {
-                val newCustomer = UserEntity(
-                    uid = uid,
-                    fullName = "Customer",
-                    mobile = state.pendingMobile,
-                    countryCode = DEFAULT_COUNTRY_CODE,
-                    role = "CUSTOMER"
-                )
-                val id = repository.saveUser(newCustomer)
-                newCustomer.copy(id = id)
+
+            try {
+                val fbUser = auth.currentUser
+                    ?: error(s.errUserNotFound)
+                fbUser.sendEmailVerification().await()
+                startResendCooldown()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        infoMessage = s.verificationEmailSent(fbUser.email ?: targetEmail)
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = mapFirebaseAuthError(e, s)
+                    )
+                }
             }
         }
+    }
 
-        preferences.saveSession(uid = user.uid, mobile = user.mobile, role = user.role)
-        countdownJob?.cancel()
+    /**
+     * Refreshes Firebase user verification status when the user taps "I've Verified".
+     */
+    fun checkEmailVerifiedAndProceed(lang: AppLang) {
+        val s = authStringsFor(lang)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val auth = safeAuth()
+            if (auth == null) {
+                proceedAfterVerificationDialog()
+                return@launch
+            }
+            try {
+                val fbUser = auth.currentUser
+                if (fbUser != null) {
+                    fbUser.reload().await()
+                    val verified = fbUser.isEmailVerified
+                    val email = fbUser.email.orEmpty()
+                    if (verified) {
+                        repository.updateUserEmailSession(email, fbUser.uid, true)
+                        pendingVerifiedUser = pendingVerifiedUser?.copy(isEmailVerified = true)
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                infoMessage = s.verifiedSuccessMsg
+                            )
+                        }
+                        proceedAfterVerificationDialog()
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = s.stillNotVerifiedMsg
+                            )
+                        }
+                    }
+                } else {
+                    _uiState.update { it.copy(isLoading = false) }
+                    proceedAfterVerificationDialog()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = mapFirebaseAuthError(e, s)
+                    )
+                }
+            }
+        }
+    }
+
+    fun proceedAfterVerificationDialog() {
+        val nextUser = pendingVerifiedUser ?: _uiState.value.currentUser
+        pendingVerifiedUser = null
+        resendJob?.cancel()
         _uiState.update {
             it.copy(
                 isLoading = false,
-                currentUser = user,
+                showVerificationDialog = false,
+                currentUser = nextUser,
                 route = AuthRoute.LOGIN,
-                pendingSignUpData = null,
                 errorMessage = null,
                 infoMessage = null,
                 resendSecondsLeft = 0
@@ -483,39 +615,50 @@ class AuthViewModel(
     }
 
     /**
-     * Returning users can also sign in directly using their registered mobile + password/4-digit PIN.
+     * Sends a password reset link via Firebase `sendPasswordResetEmail`.
      */
-    fun loginWithPassword(mobileRaw: String, secret: String, lang: AppLang) {
-        val strings = authStringsFor(lang)
-        val mobile = mobileRaw.filter { it.isDigit() }.take(10)
-        if (!isValidIndianMobile(mobile)) {
-            _uiState.update { it.copy(errorMessage = strings.errInvalidMobile) }
+    fun sendPasswordReset(emailRaw: String, lang: AppLang) {
+        val s = authStringsFor(lang)
+        val email = emailRaw.trim().lowercase()
+        if (!isValidEmail(email)) {
+            _uiState.update { it.copy(resetError = s.errInvalidEmail, resetMessage = null, showResetSuccess = false) }
             return
         }
-        if (secret.trim().length < 4) {
-            _uiState.update { it.copy(errorMessage = strings.errInvalidPassword) }
-            return
-        }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val user = repository.getUserByMobile(mobile)
-            if (user == null) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = strings.errAccountNotFound) }
-                return@launch
-            }
-            val valid = PasswordHasher.verify(secret.trim(), user.passwordSalt, user.passwordHash)
-            if (!valid) {
-                _uiState.update { it.copy(isLoading = false, errorMessage = strings.errWrongPassword) }
-                return@launch
-            }
-            repository.updateUserLoginSession(user.mobile, user.uid)
-            preferences.saveSession(uid = user.uid, mobile = user.mobile, role = user.role)
             _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    currentUser = user,
-                    errorMessage = null
-                )
+                it.copy(isResetSending = true, resetError = null, resetMessage = null, showResetSuccess = false)
+            }
+            val auth = safeAuth()
+            if (auth == null) {
+                delay(350)
+                _uiState.update {
+                    it.copy(
+                        isResetSending = false,
+                        showResetSuccess = true,
+                        resetMessage = "${s.resetLinkSent(email)} (${s.offlineModeBadge})"
+                    )
+                }
+                return@launch
+            }
+            try {
+                auth.sendPasswordResetEmail(email).await()
+                _uiState.update {
+                    it.copy(
+                        isResetSending = false,
+                        showResetSuccess = true,
+                        resetMessage = s.resetLinkSent(email)
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isResetSending = false,
+                        resetError = mapFirebaseAuthError(e, s)
+                    )
+                }
             }
         }
     }
@@ -531,24 +674,37 @@ class AuthViewModel(
                 }
                 preferences.clearSession()
             }
-            countdownJob?.cancel()
-            verificationId = null
-            resendingToken = null
+            resendJob?.cancel()
+            pendingVerifiedUser = null
             _uiState.update {
                 it.copy(
                     currentUser = null,
                     route = AuthRoute.LOGIN,
                     errorMessage = null,
                     infoMessage = null,
+                    showVerificationDialog = false,
+                    pendingVerificationEmail = "",
                     resendSecondsLeft = 0
                 )
             }
         }
     }
 
-    private fun startResendCountdown() {
-        countdownJob?.cancel()
-        countdownJob = viewModelScope.launch {
+    private suspend fun syncShopNameToSettings(shopName: String) {
+        val cur = preferences.settingsFlow.first()
+        preferences.updateShopInfo(
+            name = shopName,
+            nameHi = cur.shopNameHi,
+            phone = cur.shopPhone,
+            address = cur.shopAddress,
+            gstin = cur.gstin,
+            defaultGst = cur.defaultGstEnabled
+        )
+    }
+
+    private fun startResendCooldown() {
+        resendJob?.cancel()
+        resendJob = viewModelScope.launch {
             for (sec in 60 downTo 0) {
                 _uiState.update { it.copy(resendSecondsLeft = sec) }
                 if (sec > 0) delay(1000)
@@ -556,12 +712,30 @@ class AuthViewModel(
         }
     }
 
-    private fun isValidIndianMobile(mobile: String): Boolean =
-        mobile.length == 10 && mobile.first() in '6'..'9'
+    private fun isValidEmail(email: String): Boolean =
+        email.isNotBlank() && Patterns.EMAIL_ADDRESS.matcher(email).matches()
+
+    private fun mapFirebaseAuthError(e: Exception, s: AuthStrings): String {
+        return when (e) {
+            is FirebaseAuthInvalidUserException -> s.errUserNotFound
+            is FirebaseAuthUserCollisionException -> s.errEmailAlreadyInUse
+            is FirebaseAuthWeakPasswordException -> s.errWeakPassword
+            is FirebaseAuthInvalidCredentialsException -> {
+                when (e.errorCode) {
+                    "ERROR_INVALID_EMAIL" -> s.errInvalidEmail
+                    "ERROR_WRONG_PASSWORD" -> s.errWrongPassword
+                    else -> s.errInvalidCredentials
+                }
+            }
+            is FirebaseNetworkException -> s.errNetworkError
+            is FirebaseTooManyRequestsException -> s.errTooManyRequests
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: s.errGenericAuth
+        }
+    }
 
     override fun onCleared() {
         super.onCleared()
-        countdownJob?.cancel()
+        resendJob?.cancel()
     }
 
     class Factory(private val app: KiranaApp) : ViewModelProvider.Factory {
@@ -574,10 +748,4 @@ class AuthViewModel(
             ) as T
         }
     }
-}
-
-tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

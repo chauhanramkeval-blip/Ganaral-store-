@@ -248,6 +248,9 @@ class KiranaRepository(private val db: AppDatabase) {
     suspend fun getUserByMobile(mobile: String): UserEntity? =
         userDao.getUserByMobile(mobile.trim())
 
+    suspend fun getUserByEmail(email: String): UserEntity? =
+        userDao.getUserByEmail(email.trim().lowercase())
+
     suspend fun getUserByUid(uid: String): UserEntity? =
         userDao.getUserByUid(uid.trim())
 
@@ -256,4 +259,7 @@ class KiranaRepository(private val db: AppDatabase) {
 
     suspend fun updateUserLoginSession(mobile: String, uid: String) =
         userDao.updateLoginSession(mobile.trim(), uid.trim())
+
+    suspend fun updateUserEmailSession(email: String, uid: String, verified: Boolean) =
+        userDao.updateEmailSession(email.trim().lowercase(), uid.trim(), verified)
 }

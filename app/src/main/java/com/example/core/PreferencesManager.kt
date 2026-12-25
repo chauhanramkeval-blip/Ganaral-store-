@@ -23,8 +23,10 @@ data class ShopSettings(
     val printerAddress: String = "",
     val printerName: String = "",
     val loggedInUid: String = "",
+    val loggedInEmail: String = "",
     val loggedInMobile: String = "",
-    val loggedInRole: String = ""
+    val loggedInRole: String = "",
+    val stockViewMode: String = "LIST"
 )
 
 class PreferencesManager(private val context: Context) {
@@ -41,8 +43,10 @@ class PreferencesManager(private val context: Context) {
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
         val LOGGED_IN_UID = stringPreferencesKey("logged_in_uid")
+        val LOGGED_IN_EMAIL = stringPreferencesKey("logged_in_email")
         val LOGGED_IN_MOBILE = stringPreferencesKey("logged_in_mobile")
         val LOGGED_IN_ROLE = stringPreferencesKey("logged_in_role")
+        val STOCK_VIEW_MODE = stringPreferencesKey("stock_view_mode")
     }
 
     val settingsFlow: Flow<ShopSettings> = context.dataStore.data.map { prefs ->
@@ -58,13 +62,19 @@ class PreferencesManager(private val context: Context) {
             printerAddress = prefs[Keys.PRINTER_MAC] ?: "",
             printerName = prefs[Keys.PRINTER_NAME] ?: "",
             loggedInUid = prefs[Keys.LOGGED_IN_UID] ?: "",
+            loggedInEmail = prefs[Keys.LOGGED_IN_EMAIL] ?: "",
             loggedInMobile = prefs[Keys.LOGGED_IN_MOBILE] ?: "",
-            loggedInRole = prefs[Keys.LOGGED_IN_ROLE] ?: ""
+            loggedInRole = prefs[Keys.LOGGED_IN_ROLE] ?: "",
+            stockViewMode = if (prefs[Keys.STOCK_VIEW_MODE] == "GRID") "GRID" else "LIST"
         )
     }
 
     suspend fun setLanguage(lang: AppLang) {
         context.dataStore.edit { it[Keys.LANG] = lang.code }
+    }
+
+    suspend fun setStockViewMode(mode: String) {
+        context.dataStore.edit { it[Keys.STOCK_VIEW_MODE] = if (mode == "GRID") "GRID" else "LIST" }
     }
 
     suspend fun updatePin(newPin: String) {
@@ -96,9 +106,10 @@ class PreferencesManager(private val context: Context) {
         }
     }
 
-    suspend fun saveSession(uid: String, mobile: String, role: String) {
+    suspend fun saveSession(uid: String, mobile: String, role: String, email: String = "") {
         context.dataStore.edit {
             it[Keys.LOGGED_IN_UID] = uid
+            it[Keys.LOGGED_IN_EMAIL] = email.trim().lowercase()
             it[Keys.LOGGED_IN_MOBILE] = mobile
             it[Keys.LOGGED_IN_ROLE] = role
         }
@@ -107,6 +118,7 @@ class PreferencesManager(private val context: Context) {
     suspend fun clearSession() {
         context.dataStore.edit {
             it.remove(Keys.LOGGED_IN_UID)
+            it.remove(Keys.LOGGED_IN_EMAIL)
             it.remove(Keys.LOGGED_IN_MOBILE)
             it.remove(Keys.LOGGED_IN_ROLE)
         }

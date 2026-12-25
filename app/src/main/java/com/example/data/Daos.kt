@@ -174,6 +174,9 @@ interface UserDao {
     @Query("SELECT * FROM users WHERE mobile = :mobile LIMIT 1")
     suspend fun getUserByMobile(mobile: String): UserEntity?
 
+    @Query("SELECT * FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1")
+    suspend fun getUserByEmail(email: String): UserEntity?
+
     @Query("SELECT * FROM users WHERE uid = :uid LIMIT 1")
     suspend fun getUserByUid(uid: String): UserEntity?
 
@@ -185,6 +188,9 @@ interface UserDao {
 
     @Query("UPDATE users SET lastLoginAt = :now, uid = :uid WHERE mobile = :mobile")
     suspend fun updateLoginSession(mobile: String, uid: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE users SET lastLoginAt = :now, uid = :uid, isEmailVerified = :verified WHERE LOWER(email) = LOWER(:email)")
+    suspend fun updateEmailSession(email: String, uid: String, verified: Boolean, now: Long = System.currentTimeMillis())
 
     @Query("SELECT COUNT(*) FROM users")
     suspend fun count(): Int

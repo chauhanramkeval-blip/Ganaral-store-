@@ -129,11 +129,9 @@ dependencies {
   implementation(libs.apache.poi.ooxml)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
-  // Uncomment to use Firestore:
-  // implementation(libs.firebase.firestore)
-
-  // Firebase Phone Auth (BoM 35.1.0 includes Kotlin extensions natively — no -ktx suffix needed)
+  // Firebase Email & Password Auth + Cloud Firestore (BoM 35.1.0 includes Kotlin extensions natively — no -ktx suffix needed)
   implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)

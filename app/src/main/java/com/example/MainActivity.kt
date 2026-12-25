@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,7 +38,6 @@ import com.example.core.LocalStrings
 import com.example.core.stringsFor
 import com.example.ui.screens.HomeRoleScreen
 import com.example.ui.screens.auth.LoginScreen
-import com.example.ui.screens.auth.OtpScreen
 import com.example.ui.screens.auth.SignUpScreen
 import com.example.ui.screens.customer.CustomerStoreScreen
 import com.example.ui.screens.shopkeeper.ShopkeeperShell
@@ -88,26 +91,32 @@ class MainActivity : ComponentActivity() {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.background),
+                                    .background(Color(0xFF073614)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .background(MaterialTheme.colorScheme.primary),
-                                        contentAlignment = Alignment.Center
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        border = BorderStroke(2.dp, Color(0xFFFBBF24))
                                     ) {
-                                        Icon(
-                                            Icons.Default.Storefront,
-                                            contentDescription = "KiranaPro",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(34.dp)
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_chauhan_store_fg),
+                                            contentDescription = strings.appName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(86.dp)
+                                                .clip(RoundedCornerShape(20.dp))
                                         )
                                     }
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = strings.appName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Color(0xFFFBBF24),
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     Spacer(Modifier.height(16.dp))
-                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                    CircularProgressIndicator(color = Color(0xFFFBBF24))
                                 }
                             }
                         }
@@ -118,45 +127,47 @@ class MainActivity : ComponentActivity() {
                                     uiState = authState,
                                     currentLang = settings.language,
                                     onToggleLanguage = { viewModel.toggleLanguage() },
-                                    onRequestOtp = { mobile, act ->
-                                        authViewModel.requestLoginOtp(mobile, act, settings.language)
+                                    onLogin = { email, password ->
+                                        authViewModel.loginWithEmail(email, password, settings.language)
                                     },
-                                    onLoginWithPassword = { mobile, secret ->
-                                        authViewModel.loginWithPassword(mobile, secret, settings.language)
+                                    onSendPasswordReset = { email ->
+                                        authViewModel.sendPasswordReset(email, settings.language)
                                     },
-                                    onToggleDebugTestOtp = { authViewModel.toggleDebugTestOtp(it) },
-                                    onNavigateToSignUp = { authViewModel.navigateTo(AuthRoute.SIGN_UP) }
+                                    onClearResetDialogState = {
+                                        authViewModel.clearResetDialogState()
+                                    },
+                                    onNavigateToSignUp = {
+                                        authViewModel.navigateTo(AuthRoute.SIGN_UP)
+                                    }
                                 )
 
                                 AuthRoute.SIGN_UP -> SignUpScreen(
                                     uiState = authState,
                                     currentLang = settings.language,
                                     onToggleLanguage = { viewModel.toggleLanguage() },
-                                    onSubmitSignUp = { fullName, mobile, role, shopName, secret, act ->
-                                        authViewModel.requestSignUpOtp(
-                                            fullName = fullName,
-                                            mobileRaw = mobile,
+                                    onSubmitSignUp = { fullName, email, password, confirmPassword, role, shopName ->
+                                        authViewModel.signUpWithEmail(
+                                            fullNameRaw = fullName,
+                                            emailRaw = email,
+                                            password = password,
+                                            confirmPassword = confirmPassword,
                                             role = role,
-                                            shopName = shopName,
-                                            passwordOrPin = secret,
-                                            activity = act,
+                                            shopNameRaw = shopName,
                                             lang = settings.language
                                         )
                                     },
-                                    onNavigateBackToLogin = { authViewModel.navigateTo(AuthRoute.LOGIN) }
-                                )
-
-                                AuthRoute.OTP -> OtpScreen(
-                                    uiState = authState,
-                                    currentLang = settings.language,
-                                    onToggleLanguage = { viewModel.toggleLanguage() },
-                                    onVerifyOtp = { code ->
-                                        authViewModel.verifyOtpCode(code, settings.language)
+                                    onResendVerification = {
+                                        authViewModel.resendVerificationEmail(settings.language)
                                     },
-                                    onResendOtp = { act ->
-                                        authViewModel.resendOtp(act, settings.language)
+                                    onCheckVerified = {
+                                        authViewModel.checkEmailVerifiedAndProceed(settings.language)
                                     },
-                                    onBack = { authViewModel.navigateTo(AuthRoute.LOGIN) }
+                                    onContinueAfterSignUp = {
+                                        authViewModel.proceedAfterVerificationDialog()
+                                    },
+                                    onNavigateBackToLogin = {
+                                        authViewModel.navigateTo(AuthRoute.LOGIN)
+                                    }
                                 )
                             }
                         }

@@ -1,14 +1,22 @@
 package com.example.ui.screens.shopkeeper
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,20 +36,27 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,22 +77,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.core.AppLang
 import com.example.core.FormatUtils
 import com.example.core.LocalStrings
 import com.example.data.ProductEntity
 import com.example.ui.components.BarcodeScannerDialog
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.ProductCategoryIcon
+import com.example.ui.components.ProductThumbnail
 import com.example.ui.theme.LocalSemanticColors
+import com.example.utils.ProductImageHelper
+import kotlinx.coroutines.launch
+import java.io.File
 
 private enum class StockFilter { ALL, LOW_STOCK, EXPIRING }
 
@@ -82,6 +108,8 @@ private enum class StockFilter { ALL, LOW_STOCK, EXPIRING }
 @Composable
 fun InventoryScreen(
     products: List<ProductEntity>,
+    isGridView: Boolean,
+    onToggleViewMode: () -> Unit,
     onSaveProduct: (ProductEntity) -> Unit,
     onDeleteProduct: (ProductEntity) -> Unit,
     onImportExcel: (Uri) -> Unit
@@ -121,7 +149,7 @@ fun InventoryScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Search + Import row
+            // Search + List/Grid Toggle + Import row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -143,8 +171,29 @@ fun InventoryScreen(
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f).testTag("stock_search_input")
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("stock_search_input")
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    IconButton(
+                        onClick = onToggleViewMode,
+                        modifier = Modifier.testTag("stock_view_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                            contentDescription = if (isGridView) s.switchToList else s.switchToGrid,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
                 OutlinedButton(
                     onClick = {
                         importLauncher.launch(
@@ -206,99 +255,38 @@ fun InventoryScreen(
                     title = if (s.lang == AppLang.HI) "कोई सामान नहीं मिला" else "No matching items",
                     subtitle = if (s.lang == AppLang.HI) "+ बटन दबाकर नया सामान जोड़ें" else "Tap + to add a product or import Excel."
                 )
+            } else if (isGridView) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("stock_grid_view"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    gridItems(filtered, key = { it.id }) { p ->
+                        StockGridCard(
+                            product = p,
+                            onEdit = { editingProduct = p; showAddSheet = true },
+                            onDelete = { confirmDelete = p }
+                        )
+                    }
+                }
             } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("stock_list_view"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filtered, key = { it.id }) { p ->
-                        val isLow = p.currentStock <= p.minStockLevel
-                        val daysLeft = FormatUtils.daysUntil(p.expiryDateMillis)
-                        val isExpSoon = daysLeft != null && daysLeft <= 15
-                        val name = if (s.lang == AppLang.HI) p.nameHi else p.nameEn
-
-                        Card(
-                            onClick = { editingProduct = p; showAddSheet = true },
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("stock_item_${p.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ProductCategoryIcon(p.category)
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${p.itemCode} • ${p.barcode.ifBlank { "No barcode" }}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            "MRP ${FormatUtils.currencyShort(p.sellingPrice)}/${p.unit}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            "CP ${FormatUtils.currencyShort(p.purchasePrice)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(Modifier.height(5.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (isLow) semantic.dangerContainer else semantic.successContainer
-                                        ) {
-                                            Text(
-                                                "${FormatUtils.qtyWithUnit(p.currentStock, p.unit)}${if (isLow) " !" else ""}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (isLow) semantic.danger else semantic.success,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                        if (daysLeft != null) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (isExpSoon) semantic.warningContainer else MaterialTheme.colorScheme.surfaceVariant
-                                            ) {
-                                                Text(
-                                                    when {
-                                                        daysLeft < 0 -> s.expired
-                                                        isExpSoon -> s.daysLeft(daysLeft)
-                                                        else -> FormatUtils.formatDate(p.expiryDateMillis)
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isExpSoon) semantic.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontWeight = if (isExpSoon) FontWeight.Bold else FontWeight.Normal,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Column {
-                                    IconButton(onClick = { editingProduct = p; showAddSheet = true }) {
-                                        Icon(Icons.Default.Edit, contentDescription = s.editProduct, modifier = Modifier.size(20.dp))
-                                    }
-                                    IconButton(onClick = { confirmDelete = p }) {
-                                        Icon(Icons.Default.Delete, contentDescription = s.deleteProduct, tint = semantic.danger, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                            }
-                        }
+                        StockListCard(
+                            product = p,
+                            onEdit = { editingProduct = p; showAddSheet = true },
+                            onDelete = { confirmDelete = p }
+                        )
                     }
                 }
             }
@@ -345,6 +333,238 @@ fun InventoryScreen(
     }
 }
 
+@Composable
+private fun StockListCard(
+    product: ProductEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val s = LocalStrings.current
+    val semantic = LocalSemanticColors.current
+    val isLow = product.currentStock <= product.minStockLevel
+    val daysLeft = FormatUtils.daysUntil(product.expiryDateMillis)
+    val isExpSoon = daysLeft != null && daysLeft <= 15
+    val name = if (s.lang == AppLang.HI) product.nameHi else product.nameEn
+
+    Card(
+        onClick = onEdit,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("stock_item_${product.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProductThumbnail(
+                imageUri = product.imageUri,
+                category = product.category,
+                size = 52.dp,
+                cornerRadius = 14.dp,
+                iconSize = 24.dp,
+                contentDescription = name
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${product.itemCode} • ${product.barcode.ifBlank { "No barcode" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "MRP ${FormatUtils.currencyShort(product.sellingPrice)}/${product.unit}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "CP ${FormatUtils.currencyShort(product.purchasePrice)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StockBadge(
+                        text = "${FormatUtils.qtyWithUnit(product.currentStock, product.unit)}${if (isLow) " !" else ""}",
+                        containerColor = if (isLow) semantic.dangerContainer else semantic.successContainer,
+                        contentColor = if (isLow) semantic.danger else semantic.success,
+                        bold = true
+                    )
+                    if (daysLeft != null) {
+                        StockBadge(
+                            text = when {
+                                daysLeft < 0 -> s.expired
+                                isExpSoon -> s.daysLeft(daysLeft)
+                                else -> FormatUtils.formatDate(product.expiryDateMillis)
+                            },
+                            containerColor = if (isExpSoon) semantic.warningContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (isExpSoon) semantic.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                            bold = isExpSoon
+                        )
+                    }
+                }
+            }
+            Column {
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = s.editProduct, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = s.deleteProduct, tint = semantic.danger, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StockGridCard(
+    product: ProductEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val s = LocalStrings.current
+    val semantic = LocalSemanticColors.current
+    val isLow = product.currentStock <= product.minStockLevel
+    val daysLeft = FormatUtils.daysUntil(product.expiryDateMillis)
+    val isExpSoon = daysLeft != null && daysLeft <= 15
+    val name = if (s.lang == AppLang.HI) product.nameHi else product.nameEn
+
+    Card(
+        onClick = onEdit,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("stock_grid_item_${product.id}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+            ProductThumbnail(
+                imageUri = product.imageUri,
+                category = product.category,
+                size = null,
+                cornerRadius = 14.dp,
+                iconSize = 38.dp,
+                contentDescription = name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.1f)
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "MRP ${FormatUtils.currencyShort(product.sellingPrice)}/${product.unit}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StockBadge(
+                    text = "${FormatUtils.qtyWithUnit(product.currentStock, product.unit)}${if (isLow) " !" else ""}",
+                    containerColor = if (isLow) semantic.dangerContainer else semantic.successContainer,
+                    contentColor = if (isLow) semantic.danger else semantic.success,
+                    bold = true
+                )
+            }
+            if (daysLeft != null) {
+                Spacer(Modifier.height(4.dp))
+                StockBadge(
+                    text = when {
+                        daysLeft < 0 -> s.expired
+                        isExpSoon -> s.daysLeft(daysLeft)
+                        else -> FormatUtils.formatDate(product.expiryDateMillis)
+                    },
+                    containerColor = if (isExpSoon) semantic.warningContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (isExpSoon) semantic.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    bold = isExpSoon
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("stock_grid_edit_${product.id}")
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = s.editProduct,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("stock_grid_delete_${product.id}")
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = s.deleteProduct,
+                        tint = semantic.danger,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StockBadge(
+    text: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    bold: Boolean
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProductEditorSheet(
@@ -353,6 +573,10 @@ private fun ProductEditorSheet(
     onSave: (ProductEntity) -> Unit
 ) {
     val s = LocalStrings.current
+    val semantic = LocalSemanticColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var itemCode by remember { mutableStateOf(initial?.itemCode ?: "KP${(100..999).random()}") }
     var barcode by remember { mutableStateOf(initial?.barcode ?: "") }
     var nameEn by remember { mutableStateOf(initial?.nameEn ?: "") }
@@ -365,8 +589,73 @@ private fun ProductEditorSheet(
     var stock by remember { mutableStateOf(initial?.currentStock?.toString() ?: "") }
     var minStock by remember { mutableStateOf(initial?.minStockLevel?.toString() ?: "5") }
     var expiryMillis by remember { mutableStateOf(initial?.expiryDateMillis) }
+    var imageUri by rememberSaveable { mutableStateOf(initial?.imageUri) }
+    var imageError by remember { mutableStateOf<String?>(null) }
+    var isSavingImage by remember { mutableStateOf(false) }
+    var showImageSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            imageError = null
+            isSavingImage = true
+            scope.launch {
+                val savedPath = ProductImageHelper.saveFromUri(context, uri)
+                if (savedPath != null) {
+                    imageUri = savedPath
+                } else {
+                    imageError = s.imageSaveFailed
+                }
+                isSavingImage = false
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val filePath = pendingCameraFilePath
+        pendingCameraFilePath = null
+        if (success && !filePath.isNullOrBlank()) {
+            imageError = null
+            isSavingImage = true
+            scope.launch {
+                val savedPath = ProductImageHelper.saveFromCameraFile(context, File(filePath))
+                if (savedPath != null) {
+                    imageUri = savedPath
+                } else {
+                    imageError = s.imageSaveFailed
+                }
+                isSavingImage = false
+            }
+        } else if (!filePath.isNullOrBlank()) {
+            runCatching { File(filePath).delete() }
+        }
+    }
+
+    fun launchCameraCapture() {
+        try {
+            val (file, uri) = ProductImageHelper.createTempCameraUri(context)
+            pendingCameraFilePath = file.absolutePath
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            imageError = s.imageSaveFailed
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            imageError = s.cameraPermissionNeeded
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -385,6 +674,119 @@ private fun ProductEditorSheet(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
+
+            // Product Image Picker Box
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(enabled = !isSavingImage) { showImageSourceDialog = true }
+                    .testTag("product_image_picker")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        ProductThumbnail(
+                            imageUri = imageUri,
+                            category = category,
+                            size = 84.dp,
+                            cornerRadius = 16.dp,
+                            iconSize = 36.dp,
+                            contentDescription = s.productImage,
+                            modifier = Modifier.border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        )
+                        if (isSavingImage) {
+                            Box(
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier.padding(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = s.addProductPhoto,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (imageUri.isNullOrBlank()) s.addProductPhoto else s.changePhoto,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${s.pickFromGallery} / ${s.takePhoto}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!imageUri.isNullOrBlank()) {
+                            TextButton(
+                                onClick = {
+                                    imageUri = null
+                                    imageError = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("remove_product_image_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = semantic.danger,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = s.removeImage,
+                                    color = semantic.danger,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            imageError?.let { msg ->
+                Text(
+                    text = msg,
+                    color = semantic.danger,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -413,7 +815,9 @@ private fun ProductEditorSheet(
                 onValueChange = { nameEn = it },
                 label = { Text(s.nameEn) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("product_name_en_input")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_name_en_input")
             )
             OutlinedTextField(
                 value = nameHi,
@@ -512,17 +916,77 @@ private fun ProductEditorSheet(
                         gstPercent = gstPercent.toDoubleOrNull() ?: 0.0,
                         currentStock = stock.toDoubleOrNull() ?: 0.0,
                         minStockLevel = minStock.toDoubleOrNull() ?: 5.0,
-                        expiryDateMillis = expiryMillis
+                        expiryDateMillis = expiryMillis,
+                        updatedAt = System.currentTimeMillis(),
+                        imageUri = imageUri?.takeIf { it.isNotBlank() }
                     )
                     onSave(saved)
                 },
-                enabled = nameEn.isNotBlank() && (sellingPrice.toDoubleOrNull() ?: 0.0) > 0.0,
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_product_button"),
+                enabled = !isSavingImage && nameEn.isNotBlank() && (sellingPrice.toDoubleOrNull() ?: 0.0) > 0.0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("save_product_button"),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(s.save)
             }
         }
+    }
+
+    if (showImageSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showImageSourceDialog = false },
+            title = { Text(s.chooseImageSource) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showImageSourceDialog = false
+                            galleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("pick_image_gallery_button")
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(s.pickFromGallery)
+                    }
+                    Button(
+                        onClick = {
+                            showImageSourceDialog = false
+                            val hasPerm = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("pick_image_camera_button")
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(s.takePhoto)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showImageSourceDialog = false }) { Text(s.cancel) }
+            }
+        )
     }
 
     if (showDatePicker) {
