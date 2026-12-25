@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CheckCircle
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
@@ -41,7 +43,9 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -75,8 +79,10 @@ import com.example.core.AppLang
 import com.example.core.FormatUtils
 import com.example.core.LocalStrings
 import com.example.core.ShopSettings
+import com.example.core.authStringsFor
 import com.example.data.ProductEntity
 import com.example.data.TopSellingSummary
+import com.example.data.UserEntity
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.viewmodel.DashboardMetrics
 import com.example.ui.viewmodel.ShopSubScreen
@@ -602,14 +608,18 @@ fun ExcelSubScreen(
 @Composable
 fun BackupAndSettingsSubScreen(
     settings: ShopSettings,
+    currentUser: UserEntity?,
     isBusy: Boolean,
     onSaveShopInfo: (String, String, String, String, String, Boolean) -> Unit,
     onUpdatePin: (String) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onRestoreBackup: (Uri) -> Unit,
+    onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    val authS = authStringsFor(s.lang)
+    val semantic = LocalSemanticColors.current
     BackHandler { onBack() }
 
     val saveBackupLauncher = rememberLauncherForActivityResult(
@@ -627,6 +637,7 @@ fun BackupAndSettingsSubScreen(
     var gstin by remember(settings.gstin) { mutableStateOf(settings.gstin) }
     var defaultGst by remember(settings.defaultGstEnabled) { mutableStateOf(settings.defaultGstEnabled) }
     var pinInput by remember { mutableStateOf("") }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenTopBar(s.storeSettings, onBack)
@@ -638,6 +649,61 @@ fun BackupAndSettingsSubScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (isBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
+            // Account Profile & Logout Card
+            currentUser?.let { user ->
+                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(authS.accountProfile, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(user.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${user.countryCode} ${user.mobile} • ${if (user.role == "SHOPKEEPER") authS.roleShopkeeper else authS.roleCustomer}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { showLogoutConfirm = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = semantic.danger),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("shopkeeper_logout_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(authS.logout)
+                        }
+                    }
+                }
+            }
+
+            if (showLogoutConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showLogoutConfirm = false },
+                    title = { Text(authS.logoutConfirmTitle) },
+                    text = { Text(authS.logoutConfirmMsg) },
+                    confirmButton = {
+                        Button(
+                            onClick = { showLogoutConfirm = false; onLogout() },
+                            colors = ButtonDefaults.buttonColors(containerColor = semantic.danger)
+                        ) { Text(authS.logout) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showLogoutConfirm = false }) { Text(s.cancel) }
+                    }
+                )
+            }
 
             // Backup & Restore Card
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

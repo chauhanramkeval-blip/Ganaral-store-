@@ -168,3 +168,24 @@ interface OrderDao {
     @Query("DELETE FROM customer_orders")
     suspend fun clearAll()
 }
+
+@Dao
+interface UserDao {
+    @Query("SELECT * FROM users WHERE mobile = :mobile LIMIT 1")
+    suspend fun getUserByMobile(mobile: String): UserEntity?
+
+    @Query("SELECT * FROM users WHERE uid = :uid LIMIT 1")
+    suspend fun getUserByUid(uid: String): UserEntity?
+
+    @Query("SELECT * FROM users WHERE mobile = :mobile LIMIT 1")
+    fun observeUserByMobile(mobile: String): Flow<UserEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertUser(user: UserEntity): Long
+
+    @Query("UPDATE users SET lastLoginAt = :now, uid = :uid WHERE mobile = :mobile")
+    suspend fun updateLoginSession(mobile: String, uid: String, now: Long = System.currentTimeMillis())
+
+    @Query("SELECT COUNT(*) FROM users")
+    suspend fun count(): Int
+}

@@ -1,5 +1,7 @@
 package com.example.utils
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -190,11 +192,13 @@ object PdfInvoiceHelper {
             "Hello! Here is your invoice #${invoice.invoiceNumber} (${FormatUtils.currencyShort(invoice.grandTotal)}) from $shopName. Thank you!"
         }
 
-        val waIntent = Intent(Intent.ACTION_SEND).apply {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, caption)
+            clipData = ClipData.newRawUri("Invoice PDF", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             setPackage("com.whatsapp")
         }
 
@@ -202,13 +206,30 @@ object PdfInvoiceHelper {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, caption)
+            clipData = ClipData.newRawUri("Invoice PDF", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-        if (waIntent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(waIntent)
-        } else {
-            context.startActivity(Intent.createChooser(fallbackIntent, "Share Invoice PDF"))
+        val chooserIntent = Intent.createChooser(fallbackIntent, "Share Invoice PDF").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        try {
+            context.startActivity(shareIntent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                context.startActivity(chooserIntent)
+            } catch (e: Exception) {
+                error("No app available to share PDF: ${e.message}")
+            }
+        } catch (_: Exception) {
+            try {
+                context.startActivity(chooserIntent)
+            } catch (e: Exception) {
+                error("Failed to open share sheet: ${e.message}")
+            }
         }
     }
 }

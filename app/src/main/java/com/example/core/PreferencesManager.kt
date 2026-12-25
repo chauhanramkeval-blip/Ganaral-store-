@@ -21,7 +21,10 @@ data class ShopSettings(
     val gstin: String = "07AABCU9603R1ZM",
     val defaultGstEnabled: Boolean = true,
     val printerAddress: String = "",
-    val printerName: String = ""
+    val printerName: String = "",
+    val loggedInUid: String = "",
+    val loggedInMobile: String = "",
+    val loggedInRole: String = ""
 )
 
 class PreferencesManager(private val context: Context) {
@@ -37,6 +40,9 @@ class PreferencesManager(private val context: Context) {
         val DEFAULT_GST = booleanPreferencesKey("default_gst")
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
+        val LOGGED_IN_UID = stringPreferencesKey("logged_in_uid")
+        val LOGGED_IN_MOBILE = stringPreferencesKey("logged_in_mobile")
+        val LOGGED_IN_ROLE = stringPreferencesKey("logged_in_role")
     }
 
     val settingsFlow: Flow<ShopSettings> = context.dataStore.data.map { prefs ->
@@ -50,7 +56,10 @@ class PreferencesManager(private val context: Context) {
             gstin = prefs[Keys.GSTIN] ?: "07AABCU9603R1ZM",
             defaultGstEnabled = prefs[Keys.DEFAULT_GST] ?: true,
             printerAddress = prefs[Keys.PRINTER_MAC] ?: "",
-            printerName = prefs[Keys.PRINTER_NAME] ?: ""
+            printerName = prefs[Keys.PRINTER_NAME] ?: "",
+            loggedInUid = prefs[Keys.LOGGED_IN_UID] ?: "",
+            loggedInMobile = prefs[Keys.LOGGED_IN_MOBILE] ?: "",
+            loggedInRole = prefs[Keys.LOGGED_IN_ROLE] ?: ""
         )
     }
 
@@ -84,6 +93,22 @@ class PreferencesManager(private val context: Context) {
         context.dataStore.edit {
             it[Keys.PRINTER_MAC] = address
             it[Keys.PRINTER_NAME] = name
+        }
+    }
+
+    suspend fun saveSession(uid: String, mobile: String, role: String) {
+        context.dataStore.edit {
+            it[Keys.LOGGED_IN_UID] = uid
+            it[Keys.LOGGED_IN_MOBILE] = mobile
+            it[Keys.LOGGED_IN_ROLE] = role
+        }
+    }
+
+    suspend fun clearSession() {
+        context.dataStore.edit {
+            it.remove(Keys.LOGGED_IN_UID)
+            it.remove(Keys.LOGGED_IN_MOBILE)
+            it.remove(Keys.LOGGED_IN_ROLE)
         }
     }
 

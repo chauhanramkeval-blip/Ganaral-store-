@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.LocalStrings
 import com.example.ui.components.BilingualTogglePill
+import com.example.data.UserEntity
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.ShopSubScreen
 import com.example.ui.viewmodel.ShopkeeperTab
@@ -60,7 +61,9 @@ import com.example.ui.viewmodel.ShopkeeperTab
 @Composable
 fun ShopkeeperShell(
     viewModel: MainViewModel,
+    currentUser: UserEntity?,
     snackbarHostState: SnackbarHostState,
+    onLogout: () -> Unit,
     onExitToHome: () -> Unit
 ) {
     val s = LocalStrings.current
@@ -118,6 +121,7 @@ fun ShopkeeperShell(
                 )
                 ShopSubScreen.BACKUP_SETTINGS -> BackupAndSettingsSubScreen(
                     settings = settings,
+                    currentUser = currentUser,
                     isBusy = isBusy,
                     onSaveShopInfo = { n, nh, ph, ad, g, dg ->
                         viewModel.saveShopSettings(n, nh, ph, ad, g, dg)
@@ -125,6 +129,7 @@ fun ShopkeeperShell(
                     onUpdatePin = { viewModel.updateAdminPin(it) },
                     onExportBackup = { viewModel.exportJsonBackup(it) },
                     onRestoreBackup = { viewModel.restoreJsonBackup(it) },
+                    onLogout = onLogout,
                     onBack = { viewModel.openSubScreen(ShopSubScreen.NONE) }
                 )
                 ShopSubScreen.NONE -> when (tab) {

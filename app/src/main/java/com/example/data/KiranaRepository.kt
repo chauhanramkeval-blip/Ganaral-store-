@@ -20,6 +20,7 @@ class KiranaRepository(private val db: AppDatabase) {
     private val customerDao = db.customerDao()
     private val saleDao = db.saleDao()
     private val orderDao = db.orderDao()
+    private val userDao = db.userDao()
 
     val products: Flow<List<ProductEntity>> = productDao.getAllProducts()
     val customers: Flow<List<CustomerEntity>> = customerDao.getAllCustomers()
@@ -232,4 +233,16 @@ class KiranaRepository(private val db: AppDatabase) {
             if (orders.isNotEmpty()) orderDao.insertOrders(orders)
         }
     }
+
+    suspend fun getUserByMobile(mobile: String): UserEntity? =
+        userDao.getUserByMobile(mobile.trim())
+
+    suspend fun getUserByUid(uid: String): UserEntity? =
+        userDao.getUserByUid(uid.trim())
+
+    suspend fun saveUser(user: UserEntity): Long =
+        userDao.upsertUser(user)
+
+    suspend fun updateUserLoginSession(mobile: String, uid: String) =
+        userDao.updateLoginSession(mobile.trim(), uid.trim())
 }

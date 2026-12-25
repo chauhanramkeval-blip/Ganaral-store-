@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +18,10 @@ import java.util.concurrent.TimeUnit
         KhataTransactionEntity::class,
         SaleInvoiceEntity::class,
         SaleLineItemEntity::class,
-        CustomerOrderEntity::class
+        CustomerOrderEntity::class,
+        UserEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,10 +29,35 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
     abstract fun saleDao(): SaleDao
     abstract fun orderDao(): OrderDao
+    abstract fun userDao(): UserDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `users` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `uid` TEXT NOT NULL,
+                        `fullName` TEXT NOT NULL,
+                        `mobile` TEXT NOT NULL,
+                        `countryCode` TEXT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `shopName` TEXT NOT NULL,
+                        `passwordHash` TEXT NOT NULL,
+                        `passwordSalt` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastLoginAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_users_mobile` ON `users` (`mobile`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_users_uid` ON `users` (`uid`)")
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -39,6 +66,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "kiranapro_db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .addCallback(SeedCallback(context.applicationContext))
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

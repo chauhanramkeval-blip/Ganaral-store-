@@ -35,11 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -47,7 +49,9 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +100,8 @@ import com.example.R
 import com.example.core.AppLang
 import com.example.core.FormatUtils
 import com.example.core.LocalStrings
+import com.example.core.authStringsFor
+import com.example.data.UserEntity
 import com.example.ui.components.BilingualTogglePill
 import com.example.ui.components.ProductCategoryIcon
 import com.example.ui.theme.LocalSemanticColors
@@ -106,10 +112,13 @@ import java.io.File
 @Composable
 fun CustomerStoreScreen(
     viewModel: MainViewModel,
+    currentUser: UserEntity?,
     snackbarHostState: SnackbarHostState,
+    onLogout: () -> Unit,
     onExitToHome: () -> Unit
 ) {
     val s = LocalStrings.current
+    val authS = authStringsFor(s.lang)
     val semantic = LocalSemanticColors.current
     val context = LocalContext.current
 
@@ -125,6 +134,7 @@ fun CustomerStoreScreen(
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var tempCameraFile by remember { mutableStateOf<File?>(null) }
     var showOrderSuccess by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
 
     BackHandler { onExitToHome() }
 
@@ -205,6 +215,9 @@ fun CustomerStoreScreen(
                         currentLang = settings.language,
                         onToggle = { viewModel.toggleLanguage() }
                     )
+                    IconButton(onClick = { showProfileDialog = true }, modifier = Modifier.testTag("customer_profile_button")) {
+                        Icon(Icons.Default.Person, contentDescription = authS.accountProfile, tint = MaterialTheme.colorScheme.primary)
+                    }
                     IconButton(onClick = onExitToHome, modifier = Modifier.testTag("customer_switch_role")) {
                         Icon(Icons.Default.SwapHoriz, contentDescription = s.switchRole, tint = MaterialTheme.colorScheme.primary)
                     }
@@ -665,5 +678,51 @@ fun CustomerStoreScreen(
                 }
             }
         }
+    }
+
+    if (showProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            icon = {
+                Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            },
+            title = { Text(authS.accountProfile) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        currentUser?.fullName ?: "Customer",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "${currentUser?.countryCode ?: "+91"} ${currentUser?.mobile.orEmpty()}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        if (currentUser?.role == "SHOPKEEPER") authS.roleShopkeeper else authS.roleCustomer,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showProfileDialog = false
+                        onLogout()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = semantic.danger),
+                    modifier = Modifier.testTag("customer_logout_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(authS.logout)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileDialog = false }) { Text(s.close) }
+            }
+        )
     }
 }

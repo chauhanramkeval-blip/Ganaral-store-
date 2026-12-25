@@ -125,3 +125,21 @@ data class TopSellingSummary(
     val totalRevenue: Double,
     val totalProfit: Double
 )
+
+@Entity(
+    tableName = "users",
+    indices = [Index(value = ["mobile"], unique = true), Index(value = ["uid"], unique = true)]
+)
+data class UserEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uid: String,
+    val fullName: String,
+    val mobile: String, // 10-digit Indian mobile number
+    val countryCode: String = "+91",
+    val role: String, // SHOPKEEPER or CUSTOMER
+    val shopName: String = "",
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastLoginAt: Long = System.currentTimeMillis()
+)
