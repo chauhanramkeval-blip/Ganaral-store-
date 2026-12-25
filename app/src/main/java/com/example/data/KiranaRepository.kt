@@ -102,7 +102,10 @@ class KiranaRepository(private val db: AppDatabase) {
         isGstBill: Boolean,
         discount: Double,
         paymentMode: String, // CASH, UPI, UDHAR
-        customer: CustomerEntity?
+        customer: CustomerEntity?,
+        customerName: String = "",
+        customerMobile: String = "",
+        customerAddress: String = ""
     ): Pair<SaleInvoiceEntity, List<SaleLineItemEntity>> {
         val subtotal = cart.sumOf { it.lineSubtotal }
         val gstAmount = if (isGstBill) cart.sumOf { it.lineGst } else 0.0
@@ -110,13 +113,21 @@ class KiranaRepository(private val db: AppDatabase) {
         val safeDiscount = discount.coerceIn(0.0, subtotal + gstAmount)
         val grandTotal = (subtotal + gstAmount - safeDiscount).coerceAtLeast(0.0)
 
+        val resolvedName = customerName.trim().ifBlank { customer?.name?.trim().orEmpty() }
+        val resolvedMobile = customerMobile.filter { it.isDigit() }.ifBlank {
+            customer?.mobile?.filter { it.isDigit() }.orEmpty()
+        }
+        val resolvedAddress = customerAddress.trim().ifBlank { customer?.address?.trim().orEmpty() }
+
         return db.withTransaction {
             val invNum = "INV-${1001 + saleDao.invoiceCount() + (System.currentTimeMillis() % 100)}"
             val invoice = SaleInvoiceEntity(
                 invoiceNumber = invNum,
                 timestamp = System.currentTimeMillis(),
                 customerId = customer?.id,
-                customerName = customer?.name ?: "Walk-in Customer",
+                customerName = resolvedName,
+                customerMobile = resolvedMobile,
+                customerAddress = resolvedAddress,
                 subtotal = subtotal,
                 gstAmount = gstAmount,
                 discount = safeDiscount,

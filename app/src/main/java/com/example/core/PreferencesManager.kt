@@ -14,8 +14,8 @@ private val Context.dataStore by preferencesDataStore(name = "kiranapro_prefs")
 data class ShopSettings(
     val language: AppLang = AppLang.EN,
     val adminPinHash: String = PreferencesManager.sha256("1234"),
-    val shopName: String = "Shri Ganesh Kirana Store",
-    val shopNameHi: String = "श्री गणेश किराना स्टोर",
+    val shopName: String = "Chauhan Ganaral store",
+    val shopNameHi: String = "चौहान जनरल स्टोर",
     val shopPhone: String = "9876543210",
     val shopAddress: String = "Main Bazaar Road, Sector 14",
     val gstin: String = "07AABCU9603R1ZM",
@@ -49,8 +49,8 @@ class PreferencesManager(private val context: Context) {
         ShopSettings(
             language = if (prefs[Keys.LANG] == AppLang.HI.code) AppLang.HI else AppLang.EN,
             adminPinHash = prefs[Keys.PIN_HASH] ?: sha256("1234"),
-            shopName = prefs[Keys.SHOP_NAME] ?: "Shri Ganesh Kirana Store",
-            shopNameHi = prefs[Keys.SHOP_NAME_HI] ?: "श्री गणेश किराना स्टोर",
+            shopName = prefs[Keys.SHOP_NAME] ?: "Chauhan Ganaral store",
+            shopNameHi = prefs[Keys.SHOP_NAME_HI] ?: "चौहान जनरल स्टोर",
             shopPhone = prefs[Keys.SHOP_PHONE] ?: "9876543210",
             shopAddress = prefs[Keys.SHOP_ADDRESS] ?: "Main Bazaar Road, Sector 14",
             gstin = prefs[Keys.GSTIN] ?: "07AABCU9603R1ZM",
@@ -80,7 +80,7 @@ class PreferencesManager(private val context: Context) {
         defaultGst: Boolean
     ) {
         context.dataStore.edit {
-            it[Keys.SHOP_NAME] = name.trim().ifBlank { "KiranaPro Store" }
+            it[Keys.SHOP_NAME] = name.trim().ifBlank { "Chauhan Ganaral store" }
             it[Keys.SHOP_NAME_HI] = nameHi.trim().ifBlank { name.trim() }
             it[Keys.SHOP_PHONE] = phone.trim()
             it[Keys.SHOP_ADDRESS] = address.trim()

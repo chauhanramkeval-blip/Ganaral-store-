@@ -85,8 +85,24 @@ object EscPosPrinterHelper {
         writeCmd(0x1B, 0x61, 0x00)
         line("Bill: ${invoice.invoiceNumber}")
         line("Date: ${FormatUtils.formatDateTime(invoice.timestamp)}")
-        line("Cust: ${invoice.customerName.take(26)}")
         line("Mode: ${invoice.paymentMode} (${if (invoice.isGstBill) "GST" else "Non-GST"})")
+        val custName = invoice.customerName.trim()
+            .takeIf { it.isNotBlank() && !it.equals("Walk-in Customer", ignoreCase = true) }
+        val custMobile = invoice.customerMobile.filter { it.isDigit() }
+        val custAddr = invoice.customerAddress.trim()
+        if (custName != null) {
+            line("Cust: ${custName.take(26)}")
+        }
+        if (custMobile.isNotBlank()) {
+            val formattedMob = if (custMobile.length == 10) "+91 $custMobile" else custMobile
+            line("Mob : ${formattedMob.take(26)}")
+        }
+        if (custAddr.isNotBlank()) {
+            val addrChunks = custAddr.chunked(26).take(2)
+            addrChunks.forEachIndexed { idx, chunk ->
+                line(if (idx == 0) "Addr: $chunk" else "      $chunk")
+            }
+        }
         line("--------------------------------")
         line(String.format("%-16s %5s %9s", "ITEM", "QTY", "AMT"))
         line("--------------------------------")
@@ -110,7 +126,7 @@ object EscPosPrinterHelper {
         line("--------------------------------")
         writeCmd(0x1B, 0x61, 0x01)
         line("Thank you! Visit Again.")
-        line("KiranaPro POS")
+        line("Chauhan Ganaral store")
         // Feed 4 lines & partial cut
         writeCmd(0x1B, 0x64, 0x04)
         writeCmd(0x1D, 0x56, 0x42, 0x00)

@@ -83,6 +83,9 @@ fun ShopkeeperShell(
     val discount by viewModel.posDiscount.collectAsStateWithLifecycle()
     val paymentMode by viewModel.posPaymentMode.collectAsStateWithLifecycle()
     val selectedCustomer by viewModel.posCustomer.collectAsStateWithLifecycle()
+    val customerName by viewModel.posCustomerName.collectAsStateWithLifecycle()
+    val customerMobile by viewModel.posCustomerMobile.collectAsStateWithLifecycle()
+    val customerAddress by viewModel.posCustomerAddress.collectAsStateWithLifecycle()
     val generatedBill by viewModel.lastGeneratedBill.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
@@ -148,6 +151,9 @@ fun ShopkeeperShell(
                         discount = discount,
                         paymentMode = paymentMode,
                         selectedCustomer = selectedCustomer,
+                        customerName = customerName,
+                        customerMobile = customerMobile,
+                        customerAddress = customerAddress,
                         settings = settings,
                         generatedBill = generatedBill,
                         onAddToCart = { p, q -> viewModel.addToPosCart(p, q) },
@@ -157,6 +163,10 @@ fun ShopkeeperShell(
                         onDiscountChange = { viewModel.setPosDiscount(it) },
                         onPaymentModeChange = { viewModel.setPosPaymentMode(it) },
                         onCustomerChange = { viewModel.setPosCustomer(it) },
+                        onCustomerNameChange = { viewModel.setPosCustomerName(it) },
+                        onCustomerMobileChange = { viewModel.setPosCustomerMobile(it) },
+                        onCustomerAddressChange = { viewModel.setPosCustomerAddress(it) },
+                        onClearCustomerDetails = { viewModel.clearPosCustomerDetails() },
                         onBarcodeLookup = { viewModel.lookupBarcodeAndAdd(it) },
                         onGenerateBill = { viewModel.generateBill() },
                         onDismissBill = { viewModel.dismissGeneratedBill() },

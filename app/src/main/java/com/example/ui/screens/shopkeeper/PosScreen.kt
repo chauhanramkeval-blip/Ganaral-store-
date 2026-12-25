@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,21 +18,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -60,7 +69,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +83,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +117,9 @@ fun PosScreen(
     discount: Double,
     paymentMode: String,
     selectedCustomer: CustomerEntity?,
+    customerName: String,
+    customerMobile: String,
+    customerAddress: String,
     settings: ShopSettings,
     generatedBill: GeneratedBill?,
     onAddToCart: (ProductEntity, Double) -> Unit,
@@ -113,6 +129,10 @@ fun PosScreen(
     onDiscountChange: (Double) -> Unit,
     onPaymentModeChange: (String) -> Unit,
     onCustomerChange: (CustomerEntity?) -> Unit,
+    onCustomerNameChange: (String) -> Unit,
+    onCustomerMobileChange: (String) -> Unit,
+    onCustomerAddressChange: (String) -> Unit,
+    onClearCustomerDetails: () -> Unit,
     onBarcodeLookup: suspend (String) -> ProductEntity?,
     onGenerateBill: () -> Unit,
     onDismissBill: () -> Unit,
@@ -488,9 +508,31 @@ fun PosScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             var discountInput by remember { mutableStateOf(if (discount > 0) discount.toInt().toString() else "") }
+            var showCustomerDetails by remember {
+                mutableStateOf(
+                    paymentMode == "UDHAR" ||
+                        customerName.isNotBlank() ||
+                        customerMobile.isNotBlank() ||
+                        customerAddress.isNotBlank()
+                )
+            }
+            val hasCustomerInfo = customerName.isNotBlank() ||
+                customerMobile.isNotBlank() ||
+                customerAddress.isNotBlank() ||
+                selectedCustomer != null
+
+            // Auto-expand customer details when Udhar is selected or a Khata customer is picked
+            LaunchedEffect(paymentMode, selectedCustomer?.id) {
+                if (paymentMode == "UDHAR" || selectedCustomer != null) {
+                    showCustomerDetails = true
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
@@ -500,7 +542,14 @@ fun PosScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(s.currentBill, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { onClearCart(); showCartSheet = false }) {
+                    TextButton(
+                        onClick = {
+                            discountInput = ""
+                            onClearCart()
+                            showCartSheet = false
+                        },
+                        modifier = Modifier.testTag("clear_cart_button")
+                    ) {
                         Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(s.clearCart)
@@ -510,37 +559,218 @@ fun PosScreen(
                 if (cart.isEmpty()) {
                     EmptyStateCard(Icons.Default.ReceiptLong, s.emptyCartTitle, s.emptyCartDesc)
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.height((cart.size * 66).coerceAtMost(240).dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(cart, key = { it.product.id }) { line ->
-                            val nm = if (s.lang == AppLang.HI) line.product.nameHi else line.product.nameEn
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(nm, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        cart.forEach { line ->
+                            key(line.product.id) {
+                                val nm = if (s.lang == AppLang.HI) line.product.nameHi else line.product.nameEn
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(nm, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${FormatUtils.qtyWithUnit(line.quantity, line.product.unit)} × ${FormatUtils.currencyShort(line.product.sellingPrice)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
-                                        "${FormatUtils.qtyWithUnit(line.quantity, line.product.unit)} × ${FormatUtils.currencyShort(line.product.sellingPrice)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        FormatUtils.currencyShort(line.lineSubtotal),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                }
-                                Text(
-                                    FormatUtils.currencyShort(line.lineSubtotal),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                IconButton(onClick = { onUpdateQty(line.product.id, 0.0) }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    IconButton(onClick = { onUpdateQty(line.product.id, 0.0) }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                    // Customer Details (Optional) - Collapsible section right above GST / Discount row
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (showCustomerDetails || hasCustomerInfo) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { showCustomerDetails = !showCustomerDetails }
+                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                    .testTag("toggle_customer_details_header"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = if (hasCustomerInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        s.customerDetailsOptional,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!showCustomerDetails && hasCustomerInfo) {
+                                        val summary = listOfNotNull(
+                                            customerName.takeIf { it.isNotBlank() },
+                                            customerMobile.takeIf { it.isNotBlank() }?.let { "+91 $it" }
+                                        ).joinToString(" • ")
+                                        if (summary.isNotBlank()) {
+                                            Text(
+                                                summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { showCustomerPicker = true },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("pick_from_khata_button")
+                                ) {
+                                    Icon(
+                                        Icons.Default.AccountBalanceWallet,
+                                        contentDescription = s.pickFromKhata,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        if (s.lang == AppLang.HI) "खाता" else "Khata",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showCustomerDetails = !showCustomerDetails }
+                                ) {
+                                    Icon(
+                                        if (showCustomerDetails) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = s.customerDetailsOptional
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showCustomerDetails) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (selectedCustomer != null || hasCustomerInfo) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            if (selectedCustomer != null) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        "${s.khataLinkedLabel}: ${selectedCustomer.name}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(Modifier.width(1.dp))
+                                            }
+                                            TextButton(
+                                                onClick = onClearCustomerDetails,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.testTag("clear_customer_details_button")
+                                            ) {
+                                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(2.dp))
+                                                Text(s.clearCart, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = customerName,
+                                        onValueChange = onCustomerNameChange,
+                                        label = { Text(s.customerName) },
+                                        placeholder = { Text(s.customerNameHint) },
+                                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Words,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("pos_customer_name_input")
+                                    )
+
+                                    val mobileError = customerMobile.isNotEmpty() && customerMobile.length < 10
+                                    OutlinedTextField(
+                                        value = customerMobile,
+                                        onValueChange = onCustomerMobileChange,
+                                        label = { Text(s.mobileNumber) },
+                                        placeholder = { Text(s.mobileHint10Digit) },
+                                        leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        prefix = { Text("+91 ") },
+                                        supportingText = if (mobileError) {
+                                            { Text(s.invalidMobileWarning) }
+                                        } else null,
+                                        isError = mobileError,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Phone,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("pos_customer_mobile_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = customerAddress,
+                                        onValueChange = onCustomerAddressChange,
+                                        label = { Text(s.address) },
+                                        placeholder = { Text(s.addressHint) },
+                                        leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        minLines = 1,
+                                        maxLines = 2,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Sentences,
+                                            imeAction = ImeAction.Done
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("pos_customer_address_input")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
 
                     // GST Toggle + Discount
                     Row(
@@ -576,7 +806,10 @@ fun PosScreen(
                                 selected = paymentMode == key,
                                 onClick = {
                                     onPaymentModeChange(key)
-                                    if (key == "UDHAR" && selectedCustomer == null) showCustomerPicker = true
+                                    if (key == "UDHAR") {
+                                        showCustomerDetails = true
+                                        if (selectedCustomer == null) showCustomerPicker = true
+                                    }
                                 },
                                 label = { Text(label) },
                                 modifier = Modifier.testTag("pay_mode_$key")
@@ -622,8 +855,15 @@ fun PosScreen(
                     Spacer(Modifier.height(14.dp))
                     Button(
                         onClick = {
-                            showCartSheet = false
-                            onGenerateBill()
+                            if (paymentMode == "UDHAR" && selectedCustomer == null) {
+                                showCustomerDetails = true
+                                showCustomerPicker = true
+                                onGenerateBill()
+                            } else {
+                                discountInput = ""
+                                showCartSheet = false
+                                onGenerateBill()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().height(54.dp).testTag("generate_bill_button"),
                         shape = RoundedCornerShape(16.dp)
@@ -637,36 +877,56 @@ fun PosScreen(
         }
     }
 
-    // Customer Picker for Udhar Bill
+    // Customer Picker from Khata
     if (showCustomerPicker) {
         Dialog(onDismissRequest = { showCustomerPicker = false }) {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text(s.selectCustomer, style = MaterialTheme.typography.titleLarge)
+                    Text(s.pickFromKhata, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(12.dp))
-                    LazyColumn(modifier = Modifier.height(260.dp)) {
-                        items(customers, key = { it.id }) { cust ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        onCustomerChange(cust)
-                                        showCustomerPicker = false
+                    if (customers.isEmpty()) {
+                        Text(
+                            s.noKhataCustomers,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 20.dp)
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.height((customers.size * 72).coerceIn(100, 280).dp)) {
+                            items(customers, key = { it.id }) { cust ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onCustomerChange(cust)
+                                            showCustomerPicker = false
+                                        }
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(cust.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (cust.mobile.isNotBlank()) {
+                                            Text(cust.mobile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (cust.address.isNotBlank()) {
+                                            Text(
+                                                cust.address,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(cust.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(cust.mobile, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        FormatUtils.currencyShort(cust.totalBalance),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (cust.totalBalance > 0) semantic.danger else semantic.success
+                                    )
                                 }
-                                Text(
-                                    FormatUtils.currencyShort(cust.totalBalance),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (cust.totalBalance > 0) semantic.danger else semantic.success
-                                )
                             }
                         }
                     }
@@ -702,6 +962,22 @@ fun PosScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val billCustLine = listOfNotNull(
+                        bill.invoice.customerName.trim().takeIf { it.isNotBlank() && !it.equals("Walk-in Customer", ignoreCase = true) },
+                        bill.invoice.customerMobile.filter { it.isDigit() }.takeIf { it.isNotBlank() }?.let {
+                            if (it.length == 10) "+91 $it" else it
+                        }
+                    ).joinToString(" • ")
+                    if (billCustLine.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            billCustLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         FormatUtils.currencyShort(bill.invoice.grandTotal),

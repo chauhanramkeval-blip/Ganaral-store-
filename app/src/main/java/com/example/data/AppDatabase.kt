@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
         CustomerOrderEntity::class,
         UserEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -59,6 +59,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sale_invoices` ADD COLUMN `customerMobile` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `sale_invoices` ADD COLUMN `customerAddress` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -66,7 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "kiranapro_db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(SeedCallback(context.applicationContext))
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
@@ -165,6 +172,8 @@ abstract class AppDatabase : RoomDatabase() {
                     timestamp = daysAgo(0),
                     customerId = 1,
                     customerName = "Ramesh Sharma",
+                    customerMobile = "9876501122",
+                    customerAddress = "Lane 3, Gandhi Nagar",
                     subtotal = 418.0,
                     gstAmount = 0.0,
                     discount = 8.0,

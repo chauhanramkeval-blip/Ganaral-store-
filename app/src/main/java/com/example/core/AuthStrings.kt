@@ -56,7 +56,7 @@ data class AuthStrings(
 )
 
 val EnglishAuthStrings = AuthStrings(
-    welcomeTitle = "Welcome to KiranaPro",
+    welcomeTitle = "Welcome to Chauhan Ganaral store",
     loginTitle = "Sign In",
     loginSubtitle = "Access your store or start ordering groceries",
     signUpTitle = "Create Account",
@@ -80,7 +80,7 @@ val EnglishAuthStrings = AuthStrings(
     passwordHint = "At least 4 characters or digits",
     loginBtn = "Sign In",
     createAccountOtpBtn = "Send OTP & Sign Up",
-    noAccountPrompt = "New to KiranaPro?",
+    noAccountPrompt = "New to Chauhan Ganaral store?",
     signUpLink = "Sign Up",
     haveAccountPrompt = "Already have an account?",
     loginLink = "Login",
@@ -108,7 +108,7 @@ val EnglishAuthStrings = AuthStrings(
 )
 
 val HindiAuthStrings = AuthStrings(
-    welcomeTitle = "किराना प्रो में आपका स्वागत है",
+    welcomeTitle = "चौहान जनरल स्टोर में आपका स्वागत है",
     loginTitle = "लॉगिन करें",
     loginSubtitle = "अपनी दुकान खोलें या किराना ऑर्डर करें",
     signUpTitle = "नया खाता बनाएं",
@@ -132,7 +132,7 @@ val HindiAuthStrings = AuthStrings(
     passwordHint = "कम से कम 4 अक्षर या अंक",
     loginBtn = "लॉगिन करें",
     createAccountOtpBtn = "OTP भेजें और रजिस्टर करें",
-    noAccountPrompt = "किराना प्रो पर नए हैं?",
+    noAccountPrompt = "चौहान जनरल स्टोर पर नए हैं?",
     signUpLink = "साइन अप करें",
     haveAccountPrompt = "पहले से खाता है?",
     loginLink = "लॉगिन करें",

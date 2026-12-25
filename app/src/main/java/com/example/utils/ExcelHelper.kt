@@ -123,7 +123,7 @@ object ExcelHelper {
                 val r = salesSheet.createRow(i + 1)
                 r.createCell(0).setCellValue(inv.invoiceNumber)
                 r.createCell(1).setCellValue(FormatUtils.formatDateTime(inv.timestamp))
-                r.createCell(2).setCellValue(inv.customerName)
+                r.createCell(2).setCellValue(inv.customerName.ifBlank { "Walk-in Customer" })
                 r.createCell(3).setCellValue(inv.paymentMode)
                 r.createCell(4).setCellValue(if (inv.isGstBill) "GST" else "Non-GST")
                 r.createCell(5).setCellValue(inv.subtotal)

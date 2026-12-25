@@ -89,6 +89,8 @@ object BackupHelper {
                                 .put("timestamp", inv.timestamp)
                                 .put("customerId", inv.customerId ?: JSONObject.NULL)
                                 .put("customerName", inv.customerName)
+                                .put("customerMobile", inv.customerMobile)
+                                .put("customerAddress", inv.customerAddress)
                                 .put("subtotal", inv.subtotal)
                                 .put("gstAmount", inv.gstAmount)
                                 .put("discount", inv.discount)
@@ -225,7 +227,9 @@ object BackupHelper {
                             invoiceNumber = o.optString("invoiceNumber"),
                             timestamp = o.optLong("timestamp", System.currentTimeMillis()),
                             customerId = if (o.isNull("customerId")) null else o.optLong("customerId"),
-                            customerName = o.optString("customerName", "Walk-in Customer"),
+                            customerName = o.optString("customerName", ""),
+                            customerMobile = o.optString("customerMobile", ""),
+                            customerAddress = o.optString("customerAddress", ""),
                             subtotal = o.optDouble("subtotal"),
                             gstAmount = o.optDouble("gstAmount"),
                             discount = o.optDouble("discount"),

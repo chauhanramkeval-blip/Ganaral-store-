@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "KiranaPro"
+rootProject.name = "Chauhan Ganaral store"
 
 include(":app")

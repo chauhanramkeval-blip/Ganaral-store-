@@ -28,8 +28,16 @@ object PdfInvoiceHelper {
         val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
         val file = File(dir, "${invoice.invoiceNumber.replace(Regex("[^A-Za-z0-9_-]"), "_")}.pdf")
 
+        val cleanName = invoice.customerName.trim()
+            .takeIf { it.isNotBlank() && !it.equals("Walk-in Customer", ignoreCase = true) }
+        val cleanMobile = invoice.customerMobile.filter { it.isDigit() }.ifBlank { "" }
+        val addressLines = wrapText(invoice.customerAddress.trim(), maxChars = 42, maxLines = 2)
+        val extraCustomerLines = (if (cleanName != null) 1 else 0) +
+            (if (cleanMobile.isNotBlank()) 1 else 0) +
+            addressLines.size
+
         val pageWidth = 420
-        val estimatedHeight = (360 + items.size * 34).coerceAtLeast(520)
+        val estimatedHeight = (360 + extraCustomerLines * 15 + items.size * 34).coerceAtLeast(520)
         val document = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, estimatedHeight, 1).create()
         val page = document.startPage(pageInfo)
@@ -96,10 +104,37 @@ object PdfInvoiceHelper {
 
         canvas.drawText("Bill No: ${invoice.invoiceNumber}", 24f, y, labelPaint)
         canvas.drawText(FormatUtils.formatDateTime(invoice.timestamp), pageWidth - 24f, y, rightPaint)
-        y += 16f
-        canvas.drawText("Customer: ${invoice.customerName}", 24f, y, bodyPaint)
-        canvas.drawText("Mode: ${invoice.paymentMode}", pageWidth - 24f, y, rightBoldPaint)
-        y += 12f
+        y += 15f
+        canvas.drawText("Mode: ${invoice.paymentMode}", 24f, y, labelPaint)
+
+        // Optional Customer Details (skip cleanly if left blank)
+        if (cleanName != null || cleanMobile.isNotBlank() || addressLines.isNotEmpty()) {
+            y += 16f
+            canvas.drawLine(20f, y - 6f, pageWidth - 20f, y - 6f, linePaint)
+            if (cleanName != null) {
+                val lbl = if (isHindi) "ग्राहक: " else "Customer: "
+                canvas.drawText("$lbl$cleanName", 24f, y + 6f, bodyPaint)
+                y += 15f
+            }
+            if (cleanMobile.isNotBlank()) {
+                val lbl = if (isHindi) "मोबाइल: " else "Mobile: "
+                val formattedMob = if (cleanMobile.length == 10) "+91 $cleanMobile" else cleanMobile
+                canvas.drawText("$lbl$formattedMob", 24f, y + 6f, bodyPaint)
+                y += 15f
+            }
+            if (addressLines.isNotEmpty()) {
+                val lbl = if (isHindi) "पता: " else "Address: "
+                addressLines.forEachIndexed { idx, line ->
+                    val prefix = if (idx == 0) lbl else "         "
+                    canvas.drawText("$prefix$line", 24f, y + 6f, bodyPaint)
+                    y += 14f
+                }
+            }
+            y += 8f
+        } else {
+            y += 12f
+        }
+
         canvas.drawLine(20f, y, pageWidth - 20f, y, linePaint)
         y += 16f
 
@@ -166,12 +201,34 @@ object PdfInvoiceHelper {
             subPaint
         )
         y += 14f
-        canvas.drawText("Powered by KiranaPro", cx, y, Paint(subPaint).apply { textSize = 9f })
+        canvas.drawText("Powered by Chauhan Ganaral store", cx, y, Paint(subPaint).apply { textSize = 9f })
 
         document.finishPage(page)
         FileOutputStream(file).use { out -> document.writeTo(out) }
         document.close()
         return file
+    }
+
+    private fun wrapText(text: String, maxChars: Int, maxLines: Int): List<String> {
+        if (text.isBlank()) return emptyList()
+        val words = text.split(Regex("\\s+"))
+        val lines = mutableListOf<String>()
+        var current = StringBuilder()
+        for (word in words) {
+            if (current.isEmpty()) {
+                current.append(word)
+            } else if (current.length + 1 + word.length <= maxChars) {
+                current.append(' ').append(word)
+            } else {
+                lines.add(current.toString())
+                if (lines.size == maxLines) return lines
+                current = StringBuilder(word)
+            }
+        }
+        if (current.isNotEmpty() && lines.size < maxLines) {
+            lines.add(current.toString())
+        }
+        return lines
     }
 
     fun sharePdfToWhatsApp(
@@ -186,50 +243,67 @@ object PdfInvoiceHelper {
             "${context.packageName}.fileprovider",
             pdfFile
         )
+        val greetingName = invoice.customerName.trim()
+            .takeIf { it.isNotBlank() && !it.equals("Walk-in Customer", ignoreCase = true) }
         val caption = if (isHindi) {
-            "नमस्ते! $shopName से आपका बिल #${invoice.invoiceNumber} (${FormatUtils.currencyShort(invoice.grandTotal)}) संलग्न है। धन्यवाद!"
+            val hiPart = if (greetingName != null) "नमस्ते $greetingName जी!" else "नमस्ते!"
+            "$hiPart $shopName से आपका बिल #${invoice.invoiceNumber} (${FormatUtils.currencyShort(invoice.grandTotal)}) संलग्न है। धन्यवाद!"
         } else {
-            "Hello! Here is your invoice #${invoice.invoiceNumber} (${FormatUtils.currencyShort(invoice.grandTotal)}) from $shopName. Thank you!"
+            val hiPart = if (greetingName != null) "Hello $greetingName!" else "Hello!"
+            "$hiPart Here is your invoice #${invoice.invoiceNumber} (${FormatUtils.currencyShort(invoice.grandTotal)}) from $shopName. Thank you!"
         }
 
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, caption)
-            clipData = ClipData.newRawUri("Invoice PDF", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            setPackage("com.whatsapp")
+        // Pre-target customer's WhatsApp chat when a valid 10-digit Indian mobile number is provided
+        val digits = invoice.customerMobile.filter { it.isDigit() }
+        val whatsAppJid = when {
+            digits.length == 10 -> "91${digits}@s.whatsapp.net"
+            digits.length == 12 && digits.startsWith("91") -> "${digits}@s.whatsapp.net"
+            else -> null
         }
 
-        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, caption)
-            clipData = ClipData.newRawUri("Invoice PDF", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        fun buildSendIntent(targetPackage: String? = null, jid: String? = null): Intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, caption)
+                if (jid != null) {
+                    putExtra("jid", jid)
+                }
+                clipData = ClipData.newRawUri("Invoice PDF", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (targetPackage != null) {
+                    setPackage(targetPackage)
+                }
+            }
 
+        val fallbackIntent = buildSendIntent(targetPackage = null, jid = null)
         val chooserIntent = Intent.createChooser(fallbackIntent, "Share Invoice PDF").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-        try {
-            context.startActivity(shareIntent)
-        } catch (_: ActivityNotFoundException) {
+        val candidates = listOfNotNull(
+            buildSendIntent("com.whatsapp", whatsAppJid),
+            buildSendIntent("com.whatsapp.w4b", whatsAppJid),
+            chooserIntent
+        )
+
+        var launched = false
+        var lastError: Exception? = null
+        for (intent in candidates) {
             try {
-                context.startActivity(chooserIntent)
+                context.startActivity(intent)
+                launched = true
+                break
+            } catch (e: ActivityNotFoundException) {
+                lastError = e
             } catch (e: Exception) {
-                error("No app available to share PDF: ${e.message}")
+                lastError = e
             }
-        } catch (_: Exception) {
-            try {
-                context.startActivity(chooserIntent)
-            } catch (e: Exception) {
-                error("Failed to open share sheet: ${e.message}")
-            }
+        }
+        if (!launched) {
+            error("No app available to share PDF: ${lastError?.message ?: "Unknown error"}")
         }
     }
 }

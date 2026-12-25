@@ -163,6 +163,15 @@ class MainViewModel(
     private val _posCustomer = MutableStateFlow<CustomerEntity?>(null)
     val posCustomer: StateFlow<CustomerEntity?> = _posCustomer.asStateFlow()
 
+    private val _posCustomerName = MutableStateFlow("")
+    val posCustomerName: StateFlow<String> = _posCustomerName.asStateFlow()
+
+    private val _posCustomerMobile = MutableStateFlow("")
+    val posCustomerMobile: StateFlow<String> = _posCustomerMobile.asStateFlow()
+
+    private val _posCustomerAddress = MutableStateFlow("")
+    val posCustomerAddress: StateFlow<String> = _posCustomerAddress.asStateFlow()
+
     private val _lastGeneratedBill = MutableStateFlow<GeneratedBill?>(null)
     val lastGeneratedBill: StateFlow<GeneratedBill?> = _lastGeneratedBill.asStateFlow()
 
@@ -260,13 +269,32 @@ class MainViewModel(
     fun clearPosCart() {
         _posCart.value = emptyList()
         _posDiscount.value = 0.0
+        clearPosCustomerDetails()
+    }
+
+    fun clearPosCustomerDetails() {
         _posCustomer.value = null
+        _posCustomerName.value = ""
+        _posCustomerMobile.value = ""
+        _posCustomerAddress.value = ""
     }
 
     fun setPosGst(enabled: Boolean) { _posIsGst.value = enabled }
     fun setPosDiscount(amount: Double) { _posDiscount.value = amount.coerceAtLeast(0.0) }
     fun setPosPaymentMode(mode: String) { _posPaymentMode.value = mode }
-    fun setPosCustomer(customer: CustomerEntity?) { _posCustomer.value = customer }
+    fun setPosCustomer(customer: CustomerEntity?) {
+        _posCustomer.value = customer
+        if (customer != null) {
+            _posCustomerName.value = customer.name.trim()
+            _posCustomerMobile.value = customer.mobile.filter { it.isDigit() }.take(10)
+            _posCustomerAddress.value = customer.address.trim()
+        }
+    }
+    fun setPosCustomerName(name: String) { _posCustomerName.value = name }
+    fun setPosCustomerMobile(mobile: String) {
+        _posCustomerMobile.value = mobile.filter { it.isDigit() }.take(10)
+    }
+    fun setPosCustomerAddress(address: String) { _posCustomerAddress.value = address }
 
     suspend fun lookupBarcodeAndAdd(barcode: String): ProductEntity? {
         val found = repository.findByBarcode(barcode)
@@ -288,6 +316,9 @@ class MainViewModel(
             emitMessage(if (isHindi()) "उधार बिल के लिए ग्राहक चुनें" else "Please select a Khata customer for Udhar bill")
             return
         }
+        val custName = _posCustomerName.value.trim()
+        val custMobile = _posCustomerMobile.value.filter { it.isDigit() }
+        val custAddress = _posCustomerAddress.value.trim()
         viewModelScope.launch {
             _isBusy.value = true
             try {
@@ -296,7 +327,10 @@ class MainViewModel(
                     isGstBill = _posIsGst.value,
                     discount = _posDiscount.value,
                     paymentMode = mode,
-                    customer = customer
+                    customer = customer,
+                    customerName = custName,
+                    customerMobile = custMobile,
+                    customerAddress = custAddress
                 )
                 _lastGeneratedBill.value = GeneratedBill(inv, lines)
                 clearPosCart()
@@ -444,6 +478,10 @@ class MainViewModel(
             }
         } catch (_: Exception) {
         }
+        _posCustomer.value = null
+        _posCustomerName.value = order.customerName.trim()
+        _posCustomerMobile.value = order.mobile.filter { it.isDigit() }.take(10)
+        _posCustomerAddress.value = order.address.trim()
         if (loaded.isNotEmpty()) {
             _posCart.value = loaded
             _posPaymentMode.value = if (order.paymentMethod == "UPI") "UPI" else "CASH"
