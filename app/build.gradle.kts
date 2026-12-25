@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.kiranapro.xktvmz"
+    applicationId = "com.chauhan.generalstore"
     minSdk = 26
     targetSdk = 37
     versionCode = 1
