@@ -445,6 +445,10 @@ class MainViewModel(
         }
     }
 
+    fun clearCustomerCart() {
+        _customerCart.value = emptyList()
+    }
+
     fun submitCustomerOrder(
         customerName: String,
         mobile: String,

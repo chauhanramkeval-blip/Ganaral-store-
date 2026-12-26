@@ -54,6 +54,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -95,7 +96,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.KiranaApp
 import com.example.R
 import com.example.core.AppLang
 import com.example.core.FormatUtils
@@ -105,6 +108,7 @@ import com.example.data.UserEntity
 import com.example.ui.components.BilingualTogglePill
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.theme.LocalSemanticColors
+import com.example.ui.viewmodel.CustomerViewModel
 import com.example.ui.viewmodel.MainViewModel
 import java.io.File
 
@@ -121,6 +125,9 @@ fun CustomerStoreScreen(
     val authS = authStringsFor(s.lang)
     val semantic = LocalSemanticColors.current
     val context = LocalContext.current
+    val app = context.applicationContext as KiranaApp
+    val customerViewModel: CustomerViewModel = viewModel(factory = CustomerViewModel.Factory(app))
+    val orderState by customerViewModel.orderState.collectAsStateWithLifecycle()
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
@@ -134,6 +141,7 @@ fun CustomerStoreScreen(
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var tempCameraFile by remember { mutableStateOf<File?>(null) }
     var showOrderSuccess by remember { mutableStateOf(false) }
+    var lastOrderBanner by remember { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
 
     BackHandler { onExitToHome() }
@@ -486,7 +494,13 @@ fun CustomerStoreScreen(
         var paymentMethod by remember { mutableStateOf("COD") }
 
         ModalBottomSheet(
-            onDismissRequest = { showParchhiSheet = false; showCheckoutSheet = false },
+            onDismissRequest = {
+                if (!orderState.isPlacingOrder) {
+                    customerViewModel.clearFeedback()
+                    showParchhiSheet = false
+                    showCheckoutSheet = false
+                }
+            },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
@@ -630,29 +644,74 @@ fun CustomerStoreScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                orderState.errorMessage?.let { err ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = semantic.dangerContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("order_error_banner")
+                    ) {
+                        Text(
+                            text = "Firebase Error: $err",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.danger,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
                 Button(
                     onClick = {
-                        viewModel.submitCustomerOrder(
+                        customerViewModel.placeOrder(
+                            customerUid = currentUser?.uid.orEmpty(),
+                            customerEmail = currentUser?.email.orEmpty(),
                             customerName = custName,
                             mobile = custMobile,
                             address = custAddress,
                             deliveryType = deliveryType,
                             paymentMethod = paymentMethod,
+                            cart = cart,
                             parchhiPath = parchhiLocalPath,
                             notes = notes,
-                            onSuccess = {
+                            onSuccess = { _, statusMsg ->
+                                viewModel.clearCustomerCart()
+                                viewModel.emitMessage(statusMsg)
+                                lastOrderBanner = statusMsg
                                 parchhiLocalPath = null
                                 showParchhiSheet = false
                                 showCheckoutSheet = false
                                 showOrderSuccess = true
+                            },
+                            onError = { errMsg ->
+                                viewModel.emitMessage("Order failed: $errMsg")
                             }
                         )
                     },
-                    enabled = custName.isNotBlank() && (cart.isNotEmpty() || parchhiLocalPath != null || notes.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth().height(54.dp).testTag("submit_customer_order_button"),
+                    enabled = !orderState.isPlacingOrder &&
+                        custName.isNotBlank() &&
+                        (cart.isNotEmpty() || parchhiLocalPath != null || notes.isNotBlank()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("submit_customer_order_button"),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text(s.placeOrder, style = MaterialTheme.typography.titleMedium)
+                    if (orderState.isPlacingOrder) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            if (s.lang == AppLang.HI) "भेजा जा रहा है..." else "Sending to Firebase...",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    } else {
+                        Text(s.placeOrder, style = MaterialTheme.typography.titleMedium)
+                    }
                 }
             }
         }
@@ -677,9 +736,25 @@ fun CustomerStoreScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(s.orderPlacedTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
+                    lastOrderBanner?.let { statusMsg ->
+                        Text(
+                            text = statusMsg,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = semantic.success,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("order_success_firebase_text")
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Text(s.orderPlacedMsg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { showOrderSuccess = false }, modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            customerViewModel.clearFeedback()
+                            showOrderSuccess = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(s.done)
                     }
                 }

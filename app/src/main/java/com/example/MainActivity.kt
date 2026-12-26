@@ -46,10 +46,17 @@ import com.example.ui.viewmodel.AppMode
 import com.example.ui.viewmodel.AuthRoute
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MainViewModel
+import com.google.firebase.FirebaseApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+        } catch (_: Throwable) {
+        }
         enableEdgeToEdge()
         val app = application as KiranaApp
 

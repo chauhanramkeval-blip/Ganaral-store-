@@ -46,14 +46,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.KiranaApp
 import com.example.core.LocalStrings
 import com.example.ui.components.BilingualTogglePill
 import com.example.data.UserEntity
 import com.example.ui.viewmodel.MainViewModel
+import com.example.ui.viewmodel.OrdersViewModel
 import com.example.ui.viewmodel.ShopSubScreen
 import com.example.ui.viewmodel.ShopkeeperTab
 
@@ -67,11 +71,16 @@ fun ShopkeeperShell(
     onExitToHome: () -> Unit
 ) {
     val s = LocalStrings.current
+    val context = LocalContext.current
+    val app = context.applicationContext as KiranaApp
+    val ordersViewModel: OrdersViewModel = viewModel(factory = OrdersViewModel.Factory(app))
+    val ordersState by ordersViewModel.uiState.collectAsStateWithLifecycle()
+    val cloudPendingCount = ordersState.orders.count { it.status == "PENDING" }
+
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
-    val orders by viewModel.orders.collectAsStateWithLifecycle()
     val topSelling by viewModel.topSelling.collectAsStateWithLifecycle()
     val lowStock by viewModel.lowStockProducts.collectAsStateWithLifecycle()
     val expiringSoon by viewModel.expiringSoonProducts.collectAsStateWithLifecycle()
@@ -191,9 +200,14 @@ fun ShopkeeperShell(
                         onShowMessage = { viewModel.emitMessage(it) }
                     )
                     ShopkeeperTab.ORDERS -> OrdersScreen(
-                        orders = orders,
-                        onUpdateStatus = { id, st -> viewModel.updateOrderStatus(id, st) },
-                        onLoadIntoPos = { viewModel.loadOrderIntoPos(it) }
+                        uiState = ordersState,
+                        onUpdateStatus = { orderId, status ->
+                            ordersViewModel.updateOrderStatus(orderId, status) { err ->
+                                viewModel.emitMessage("Update failed: $err")
+                            }
+                        },
+                        onLoadIntoPos = { cloudOrder -> viewModel.loadOrderIntoPos(cloudOrder.toEntity()) },
+                        onRetrySync = { ordersViewModel.startListening() }
                     )
                 }
             }
@@ -260,8 +274,8 @@ fun ShopkeeperShell(
                                 onClick = { viewModel.selectShopTab(dest) },
                                 icon = {
                                     val iconVector = if (selected) icons.first else icons.second
-                                    if (dest == ShopkeeperTab.ORDERS && metrics.pendingOrdersCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("${metrics.pendingOrdersCount}") } }) {
+                                    if (dest == ShopkeeperTab.ORDERS && cloudPendingCount > 0) {
+                                        BadgedBox(badge = { Badge { Text("$cloudPendingCount") } }) {
                                             Icon(iconVector, contentDescription = label)
                                         }
                                     } else {
@@ -290,8 +304,8 @@ fun ShopkeeperShell(
                                 onClick = { viewModel.selectShopTab(dest) },
                                 icon = {
                                     val iconVector = if (selected) icons.first else icons.second
-                                    if (dest == ShopkeeperTab.ORDERS && metrics.pendingOrdersCount > 0) {
-                                        BadgedBox(badge = { Badge { Text("${metrics.pendingOrdersCount}") } }) {
+                                    if (dest == ShopkeeperTab.ORDERS && cloudPendingCount > 0) {
+                                        BadgedBox(badge = { Badge { Text("$cloudPendingCount") } }) {
                                             Icon(iconVector, contentDescription = label)
                                         }
                                     } else {
