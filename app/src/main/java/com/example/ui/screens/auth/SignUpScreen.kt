@@ -1,10 +1,8 @@
 package com.example.ui.screens.auth
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +26,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -60,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -82,8 +76,12 @@ import com.example.ui.viewmodel.AuthUiState
 private val SignUpForestDeep = Color(0xFF073614)
 private val SignUpEmerald = Color(0xFF0E7C52)
 private val SignUpGold = Color(0xFFFBBF24)
-private val SignUpGoldDark = Color(0xFFD97706)
 
+/**
+ * Public registration screen for customers only.
+ * The Shopkeeper / Customer role picker and Shop Name input are intentionally removed:
+ * every new sign-up is assigned `role = "CUSTOMER"` in Firestore (`users/{uid}`).
+ */
 @Composable
 fun SignUpScreen(
     uiState: AuthUiState,
@@ -93,9 +91,7 @@ fun SignUpScreen(
         fullName: String,
         email: String,
         password: String,
-        confirmPassword: String,
-        role: String,
-        shopName: String
+        confirmPassword: String
     ) -> Unit,
     onResendVerification: () -> Unit,
     onCheckVerified: () -> Unit,
@@ -111,8 +107,6 @@ fun SignUpScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var confirmPasswordVisible by remember { mutableStateOf(false) }
-    var selectedRole by remember { mutableStateOf("SHOPKEEPER") }
-    var shopName by remember { mutableStateOf("Chauhan Ganaral store") }
 
     BackHandler { onNavigateBackToLogin() }
 
@@ -140,7 +134,9 @@ fun SignUpScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     ) {
                         IconButton(onClick = onNavigateBackToLogin) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -153,7 +149,9 @@ fun SignUpScreen(
                                 painter = painterResource(id = R.drawable.ic_chauhan_store_fg),
                                 contentDescription = authS.brandTitle,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
                             )
                         }
                         Text(
@@ -205,7 +203,9 @@ fun SignUpScreen(
                             ),
                             colors = fieldColors,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("signup_name_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("signup_name_input")
                         )
 
                         OutlinedTextField(
@@ -221,7 +221,9 @@ fun SignUpScreen(
                             ),
                             colors = fieldColors,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("signup_email_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("signup_email_input")
                         )
 
                         OutlinedTextField(
@@ -246,7 +248,9 @@ fun SignUpScreen(
                             ),
                             colors = fieldColors,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("signup_password_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("signup_password_input")
                         )
 
                         OutlinedTextField(
@@ -274,55 +278,19 @@ fun SignUpScreen(
                             ),
                             colors = fieldColors,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("signup_confirm_password_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("signup_confirm_password_input")
                         )
-
-                        // Role Selector
-                        Text(authS.selectRole, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            RolePickCard(
-                                title = authS.roleShopkeeper,
-                                icon = Icons.Default.PointOfSale,
-                                selected = selectedRole == "SHOPKEEPER",
-                                accent = SignUpEmerald,
-                                tag = "signup_role_shopkeeper",
-                                onClick = { selectedRole = "SHOPKEEPER" },
-                                modifier = Modifier.weight(1f)
-                            )
-                            RolePickCard(
-                                title = authS.roleCustomer,
-                                icon = Icons.Default.ShoppingBag,
-                                selected = selectedRole == "CUSTOMER",
-                                accent = SignUpGoldDark,
-                                tag = "signup_role_customer",
-                                onClick = { selectedRole = "CUSTOMER" },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        // Conditional Shop Name (only when Shopkeeper is selected)
-                        AnimatedVisibility(visible = selectedRole == "SHOPKEEPER") {
-                            OutlinedTextField(
-                                value = shopName,
-                                onValueChange = { shopName = it },
-                                label = { Text(authS.shopNameRequiredLabel) },
-                                leadingIcon = { Icon(Icons.Default.Store, contentDescription = null, tint = SignUpEmerald) },
-                                singleLine = true,
-                                colors = fieldColors,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("signup_shop_name_input")
-                            )
-                        }
 
                         // Error Banner
                         uiState.errorMessage?.let { err ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = semantic.dangerContainer,
-                                modifier = Modifier.fillMaxWidth().testTag("signup_error_banner")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("signup_error_banner")
                             ) {
                                 Text(
                                     err,
@@ -335,7 +303,7 @@ fun SignUpScreen(
 
                         Button(
                             onClick = {
-                                onSubmitSignUp(fullName, email, password, confirmPassword, selectedRole, shopName)
+                                onSubmitSignUp(fullName, email, password, confirmPassword)
                             },
                             enabled = !uiState.isLoading,
                             colors = ButtonDefaults.buttonColors(
@@ -424,7 +392,9 @@ fun SignUpScreen(
                     OutlinedButton(
                         onClick = onResendVerification,
                         enabled = !uiState.isLoading && uiState.resendSecondsLeft == 0,
-                        modifier = Modifier.fillMaxWidth().testTag("resend_verification_button")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("resend_verification_button")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -461,48 +431,5 @@ fun SignUpScreen(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun RolePickCard(
-    title: String,
-    icon: ImageVector,
-    selected: Boolean,
-    accent: Color,
-    tag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag)
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 14.dp, horizontal = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                icon,
-                contentDescription = title,
-                tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(26.dp)
-            )
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
-        }
     }
 }

@@ -39,11 +39,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+const val OWNER_EMAIL = "chauhanramkeval@gmail.com"
+
+/**
+ * Single source of truth for Shopkeeper (Admin/POS) access.
+ * Strictly verifies the authenticated FirebaseAuth user's email.
+ */
+fun isOwner(user: FirebaseUser?): Boolean =
+    user?.email?.equals(OWNER_EMAIL, ignoreCase = true) == true
+
+fun isCurrentUserOwner(): Boolean = try {
+    isOwner(FirebaseAuth.getInstance().currentUser)
+} catch (_: Throwable) {
+    false
+}
+
 enum class AuthRoute { LOGIN, SIGN_UP }
 
 data class AuthUiState(
     val isCheckingSession: Boolean = true,
     val currentUser: UserEntity? = null,
+    val isOwnerUser: Boolean = false,
     val route: AuthRoute = AuthRoute.LOGIN,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
@@ -133,10 +149,16 @@ class AuthViewModel(
                     }
                 }
 
+                val ownerFlag = if (firebaseReady) {
+                    isOwner(safeAuth()?.currentUser)
+                } else {
+                    false
+                }
                 _uiState.update {
                     it.copy(
                         isCheckingSession = false,
-                        currentUser = restoredUser
+                        currentUser = restoredUser,
+                        isOwnerUser = ownerFlag
                     )
                 }
             } catch (e: CancellationException) {
@@ -156,10 +178,8 @@ class AuthViewModel(
             ?: fbUser.email?.let { repository.getUserByEmail(it) }
 
         val fsProfile = fetchFirestoreUser(fbUser.uid)
-        val role = fsProfile?.role?.takeIf { it == "SHOPKEEPER" || it == "CUSTOMER" }
-            ?: cached?.role?.takeIf { it == "SHOPKEEPER" || it == "CUSTOMER" }
-            ?: fallbackRole.takeIf { it == "SHOPKEEPER" || it == "CUSTOMER" }
-            ?: "CUSTOMER"
+        // Strict owner lock: role is determined exclusively by FirebaseAuth email.
+        val role = if (isOwner(fbUser)) "SHOPKEEPER" else "CUSTOMER"
 
         val name = fsProfile?.name?.takeIf { it.isNotBlank() }
             ?: cached?.fullName?.takeIf { it.isNotBlank() }
@@ -322,10 +342,12 @@ class AuthViewModel(
                     syncShopNameToSettings(user.shopName)
                 }
 
+                val ownerFlag = isOwner(fbUser)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         currentUser = user,
+                        isOwnerUser = ownerFlag,
                         errorMessage = null,
                         infoMessage = if (!fbUser.isEmailVerified) s.emailNotVerifiedBadge else null
                     )
@@ -346,7 +368,7 @@ class AuthViewModel(
     /**
      * Sign up with Firebase Email & Password:
      * 1. Creates account with `createUserWithEmailAndPassword`
-     * 2. Saves profile (`name`, `email`, `role`, `shopName`) in Cloud Firestore under `users/{uid}`
+     * 2. Always assigns `role = "CUSTOMER"` in Firestore under `users/{uid}` (no public role picker)
      * 3. Sends verification email via `user.sendEmailVerification()`
      * 4. Shows the Email Verification prompt dialog with Resend button.
      */
@@ -355,14 +377,13 @@ class AuthViewModel(
         emailRaw: String,
         password: String,
         confirmPassword: String,
-        role: String,
-        shopNameRaw: String,
         lang: AppLang
     ) {
         val s = authStringsFor(lang)
         val fullName = fullNameRaw.trim()
         val email = emailRaw.trim().lowercase()
-        val shopName = if (role == "SHOPKEEPER") shopNameRaw.trim() else ""
+        val role = "CUSTOMER"
+        val shopName = ""
 
         when {
             fullName.length < 2 -> {
@@ -379,10 +400,6 @@ class AuthViewModel(
             }
             password != confirmPassword -> {
                 _uiState.update { it.copy(errorMessage = s.errPasswordsMismatch) }
-                return
-            }
-            role == "SHOPKEEPER" && shopName.length < 2 -> {
-                _uiState.update { it.copy(errorMessage = s.errShopNameRequired) }
                 return
             }
         }
@@ -415,15 +432,13 @@ class AuthViewModel(
                 )
                 val rowId = repository.saveUser(entity)
                 val saved = entity.copy(id = rowId)
-                if (role == "SHOPKEEPER" && shopName.isNotBlank()) {
-                    syncShopNameToSettings(shopName)
-                }
                 preferences.saveSession(saved.uid, saved.mobile, saved.role, saved.email)
                 pendingVerifiedUser = saved
                 startResendCooldown()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isOwnerUser = false,
                         showVerificationDialog = true,
                         pendingVerificationEmail = email,
                         infoMessage = s.verificationEmailSent(email)
@@ -436,7 +451,7 @@ class AuthViewModel(
                 val result = auth.createUserWithEmailAndPassword(email, password).await()
                 val fbUser = result.user ?: error("Account created but user is unavailable.")
 
-                // Save profile to Cloud Firestore under users/{uid}
+                // Always assign role = "CUSTOMER" in Firestore users/{uid} for public Sign Up
                 saveFirestoreUser(
                     uid = fbUser.uid,
                     name = fullName,
@@ -460,7 +475,7 @@ class AuthViewModel(
                     fullName = fullName,
                     email = email,
                     mobile = "",
-                    role = role,
+                    role = if (isOwner(fbUser)) "SHOPKEEPER" else role,
                     shopName = shopName,
                     isEmailVerified = fbUser.isEmailVerified,
                     createdAt = System.currentTimeMillis(),
@@ -468,9 +483,6 @@ class AuthViewModel(
                 )
                 val rowId = repository.saveUser(entity)
                 val saved = entity.copy(id = rowId)
-                if (role == "SHOPKEEPER" && shopName.isNotBlank()) {
-                    syncShopNameToSettings(shopName)
-                }
                 preferences.saveSession(saved.uid, saved.mobile, saved.role, saved.email)
 
                 pendingVerifiedUser = saved
@@ -601,11 +613,13 @@ class AuthViewModel(
         val nextUser = pendingVerifiedUser ?: _uiState.value.currentUser
         pendingVerifiedUser = null
         resendJob?.cancel()
+        val ownerFlag = isOwner(safeAuth()?.currentUser)
         _uiState.update {
             it.copy(
                 isLoading = false,
                 showVerificationDialog = false,
                 currentUser = nextUser,
+                isOwnerUser = ownerFlag,
                 route = AuthRoute.LOGIN,
                 errorMessage = null,
                 infoMessage = null,
@@ -679,6 +693,7 @@ class AuthViewModel(
             _uiState.update {
                 it.copy(
                     currentUser = null,
+                    isOwnerUser = false,
                     route = AuthRoute.LOGIN,
                     errorMessage = null,
                     infoMessage = null,

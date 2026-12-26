@@ -188,9 +188,10 @@ class MainViewModel(
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
     // Navigation helpers
-    fun setMode(mode: AppMode) {
-        _appMode.value = mode
-        if (mode == AppMode.SHOPKEEPER) {
+    fun setMode(mode: AppMode, allowOwnerModes: Boolean = isCurrentUserOwner()) {
+        val safeMode = if (!allowOwnerModes && mode != AppMode.CUSTOMER) AppMode.CUSTOMER else mode
+        _appMode.value = safeMode
+        if (safeMode == AppMode.SHOPKEEPER) {
             _posIsGst.value = settings.value.defaultGstEnabled
             _shopSubScreen.value = ShopSubScreen.NONE
         }

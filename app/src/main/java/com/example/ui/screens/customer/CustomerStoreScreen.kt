@@ -117,6 +117,7 @@ import java.io.File
 fun CustomerStoreScreen(
     viewModel: MainViewModel,
     currentUser: UserEntity?,
+    showModeSwitcher: Boolean = false,
     snackbarHostState: SnackbarHostState,
     onLogout: () -> Unit,
     onExitToHome: () -> Unit
@@ -144,7 +145,7 @@ fun CustomerStoreScreen(
     var lastOrderBanner by remember { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
 
-    BackHandler { onExitToHome() }
+    BackHandler(enabled = showModeSwitcher) { onExitToHome() }
 
     // Zero-permission Android Photo Picker for Parchhi image
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -226,8 +227,10 @@ fun CustomerStoreScreen(
                     IconButton(onClick = { showProfileDialog = true }, modifier = Modifier.testTag("customer_profile_button")) {
                         Icon(Icons.Default.Person, contentDescription = authS.accountProfile, tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onExitToHome, modifier = Modifier.testTag("customer_switch_role")) {
-                        Icon(Icons.Default.SwapHoriz, contentDescription = s.switchRole, tint = MaterialTheme.colorScheme.primary)
+                    if (showModeSwitcher) {
+                        IconButton(onClick = onExitToHome, modifier = Modifier.testTag("customer_switch_role")) {
+                            Icon(Icons.Default.SwapHoriz, contentDescription = s.switchRole, tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             )
@@ -787,7 +790,7 @@ fun CustomerStoreScreen(
                         )
                     }
                     Text(
-                        if (currentUser?.role == "SHOPKEEPER") authS.roleShopkeeper else authS.roleCustomer,
+                        if (showModeSwitcher) authS.roleShopkeeper else authS.roleCustomer,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

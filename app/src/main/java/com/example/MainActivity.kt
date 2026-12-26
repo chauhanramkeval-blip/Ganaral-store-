@@ -46,7 +46,9 @@ import com.example.ui.viewmodel.AppMode
 import com.example.ui.viewmodel.AuthRoute
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MainViewModel
+import com.example.ui.viewmodel.isOwner
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,17 +78,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Route authenticated users straight into their saved role on startup / login
-            LaunchedEffect(authState.currentUser?.uid) {
-                val user = authState.currentUser
-                if (user != null) {
-                    if (user.role == "CUSTOMER") {
-                        viewModel.setMode(AppMode.CUSTOMER)
+            // Source of truth: FirebaseAuth.getInstance().currentUser email checked against OWNER_EMAIL
+            val firebaseUser = remember(authState.currentUser?.uid, authState.isOwnerUser) {
+                try {
+                    FirebaseAuth.getInstance().currentUser
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            val ownerAllowed = isOwner(firebaseUser)
+
+            // Route authenticated users strictly based on owner email on startup / login
+            LaunchedEffect(authState.currentUser?.uid, ownerAllowed) {
+                if (authState.currentUser != null) {
+                    if (ownerAllowed) {
+                        viewModel.setMode(AppMode.SHOPKEEPER, allowOwnerModes = true)
                     } else {
-                        viewModel.setMode(AppMode.SHOPKEEPER)
+                        viewModel.setMode(AppMode.CUSTOMER, allowOwnerModes = false)
                     }
                 } else {
-                    viewModel.setMode(AppMode.ROLE_HOME)
+                    viewModel.setMode(AppMode.CUSTOMER, allowOwnerModes = false)
+                }
+            }
+
+            // Route guard: redirect any programmatic attempt to access Shopkeeper/Admin back to Customer Mode
+            LaunchedEffect(appMode, authState.currentUser?.uid, ownerAllowed) {
+                if (authState.currentUser != null && !ownerAllowed && appMode != AppMode.CUSTOMER) {
+                    viewModel.setMode(AppMode.CUSTOMER, allowOwnerModes = false)
                 }
             }
 
@@ -152,14 +170,12 @@ class MainActivity : ComponentActivity() {
                                     uiState = authState,
                                     currentLang = settings.language,
                                     onToggleLanguage = { viewModel.toggleLanguage() },
-                                    onSubmitSignUp = { fullName, email, password, confirmPassword, role, shopName ->
+                                    onSubmitSignUp = { fullName, email, password, confirmPassword ->
                                         authViewModel.signUpWithEmail(
                                             fullNameRaw = fullName,
                                             emailRaw = email,
                                             password = password,
                                             confirmPassword = confirmPassword,
-                                            role = role,
-                                            shopNameRaw = shopName,
                                             lang = settings.language
                                         )
                                     },
@@ -179,28 +195,55 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        !ownerAllowed -> {
+                            // Non-owner users are strictly locked to Customer Mode with no Mode Switcher or Admin PIN
+                            CustomerStoreScreen(
+                                viewModel = viewModel,
+                                currentUser = authState.currentUser,
+                                showModeSwitcher = false,
+                                snackbarHostState = snackbarHostState,
+                                onLogout = { authViewModel.logout() },
+                                onExitToHome = {
+                                    viewModel.setMode(AppMode.CUSTOMER, allowOwnerModes = false)
+                                }
+                            )
+                        }
+
                         else -> when (appMode) {
                             AppMode.ROLE_HOME -> HomeRoleScreen(
                                 settings = settings,
                                 metrics = metrics,
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onVerifyPin = { viewModel.verifyAdminPin(it) },
-                                onEnterShopkeeper = { viewModel.setMode(AppMode.SHOPKEEPER) },
-                                onEnterCustomer = { viewModel.setMode(AppMode.CUSTOMER) }
+                                onEnterShopkeeper = {
+                                    viewModel.setMode(AppMode.SHOPKEEPER, allowOwnerModes = ownerAllowed)
+                                },
+                                onEnterCustomer = {
+                                    viewModel.setMode(AppMode.CUSTOMER, allowOwnerModes = ownerAllowed)
+                                }
                             )
                             AppMode.SHOPKEEPER -> ShopkeeperShell(
                                 viewModel = viewModel,
                                 currentUser = authState.currentUser,
+                                showModeSwitcher = true,
                                 snackbarHostState = snackbarHostState,
                                 onLogout = { authViewModel.logout() },
-                                onExitToHome = { viewModel.setMode(AppMode.ROLE_HOME) }
+                                onExitToHome = {
+                                    viewModel.setMode(AppMode.ROLE_HOME, allowOwnerModes = ownerAllowed)
+                                },
+                                onForceCustomerMode = {
+                                    viewModel.setMode(AppMode.CUSTOMER, allowOwnerModes = false)
+                                }
                             )
                             AppMode.CUSTOMER -> CustomerStoreScreen(
                                 viewModel = viewModel,
                                 currentUser = authState.currentUser,
+                                showModeSwitcher = true,
                                 snackbarHostState = snackbarHostState,
                                 onLogout = { authViewModel.logout() },
-                                onExitToHome = { viewModel.setMode(AppMode.ROLE_HOME) }
+                                onExitToHome = {
+                                    viewModel.setMode(AppMode.ROLE_HOME, allowOwnerModes = ownerAllowed)
+                                }
                             )
                         }
                     }

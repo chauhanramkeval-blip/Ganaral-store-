@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,16 +61,25 @@ import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.OrdersViewModel
 import com.example.ui.viewmodel.ShopSubScreen
 import com.example.ui.viewmodel.ShopkeeperTab
+import com.example.ui.viewmodel.isCurrentUserOwner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShopkeeperShell(
     viewModel: MainViewModel,
     currentUser: UserEntity?,
+    showModeSwitcher: Boolean = true,
     snackbarHostState: SnackbarHostState,
     onLogout: () -> Unit,
-    onExitToHome: () -> Unit
+    onExitToHome: () -> Unit,
+    onForceCustomerMode: () -> Unit = {}
 ) {
+    // Route guard: redirect immediately back to Customer Mode if current Firebase user is not the owner
+    LaunchedEffect(currentUser?.uid) {
+        if (!isCurrentUserOwner()) {
+            onForceCustomerMode()
+        }
+    }
     val s = LocalStrings.current
     val context = LocalContext.current
     val app = context.applicationContext as KiranaApp
@@ -246,15 +256,17 @@ fun ShopkeeperShell(
                                     currentLang = settings.language,
                                     onToggle = { viewModel.toggleLanguage() }
                                 )
-                                IconButton(
-                                    onClick = onExitToHome,
-                                    modifier = Modifier.testTag("switch_role_button")
-                                ) {
-                                    Icon(
-                                        Icons.Default.SwapHoriz,
-                                        contentDescription = s.switchRole,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                if (showModeSwitcher) {
+                                    IconButton(
+                                        onClick = onExitToHome,
+                                        modifier = Modifier.testTag("switch_role_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.SwapHoriz,
+                                            contentDescription = s.switchRole,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
